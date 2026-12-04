@@ -248,6 +248,9 @@
     const settingHistoryTokenBudget = $('#settingHistoryTokenBudget');
     const historyContextNote = $('#historyContextNote');
     const summarizeHistoryButton = $('#summarizeHistoryButton');
+    const projectContextUsage = $('#projectContextUsage');
+    const projectContextCoverage = $('#projectContextCoverage');
+    const projectContextEvidenceList = $('#projectContextEvidenceList');
     const contextUsageValue = $('#contextUsageValue');
     const contextUsageCapacity = $('#contextUsageCapacity');
     const contextUsageMode = $('#contextUsageMode');

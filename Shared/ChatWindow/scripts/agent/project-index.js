@@ -1,10 +1,10 @@
     'use strict';
 
-    const PROJECT_INDEX_PREFIX = 'runmind.project-index.v7.';
+    const PROJECT_INDEX_PREFIX = 'runmind.project-index.v8.0.';
     const PROJECT_INDEX_LIMITS = Object.freeze({ files: 10000, entries: 50000, depth: 10, fileBytes: 256 * 1024, coverageFileBytes: 1024 * 1024, totalBytes: 24 * 1024 * 1024 });
     const PROJECT_INDEX_SKIP_DIRS = new Set(['.git','.hg','.svn','.runmind-backups','.cache','node_modules','vendor','bin','obj','dist','build','out','target','.next','.nuxt','.venv','venv','__pycache__','coverage','.idea','.vs','.gradle','.terraform','.npm','.nuget','.cargo','.docker','.pypoetry','.conda','secret','secrets','credential','credentials','.ssh','.aws','.azure','.gnupg']);
     const PROJECT_INDEX_SKIP_FILES = /^(?:\.env(?:\..*)?|(?:.*\.(?:pem|key|p12|pfx|keystore|jks|kdbx|sqlite|db|wasm|dll|exe|so|dylib|bin|lockb)|.*(?:secret|credential).*)|id_(?:rsa|ed25519)|credentials?(?:\..*)?|secrets?(?:\..*)?|\.npmrc|\.pypirc|\.netrc|\.git-credentials|nuget\.config|pip\.conf|\.dockercfg|known_hosts)$/i;
-    const PROJECT_INDEX_TEXT_EXTENSIONS = new Set(['.md','.mdx','.txt','.rst','.adoc','.json','.jsonc','.json5','.yaml','.yml','.toml','.ini','.cfg','.conf','.xml','.html','.htm','.svg','.css','.scss','.less','.js','.mjs','.cjs','.jsx','.ts','.tsx','.mts','.cts','.vue','.svelte','.py','.pyi','.cs','.java','.kt','.kts','.go','.rs','.c','.h','.cc','.cpp','.hpp','.hh','.php','.rb','.swift','.sh','.bash','.zsh','.ps1','.bat','.cmd','.sql','.graphql','.gql','.proto','.dockerfile','.makefile','.gradle','.properties','.lock']);
+    const PROJECT_INDEX_TEXT_EXTENSIONS = new Set(['.csproj','.fsproj','.vbproj','.sln','.slnx','.props','.targets','.mod','.work','.sum','.md','.mdx','.txt','.rst','.adoc','.json','.jsonc','.json5','.yaml','.yml','.toml','.ini','.cfg','.conf','.xml','.html','.htm','.svg','.css','.scss','.less','.js','.mjs','.cjs','.jsx','.ts','.tsx','.mts','.cts','.vue','.svelte','.py','.pyi','.cs','.java','.kt','.kts','.go','.rs','.c','.h','.cc','.cpp','.hpp','.hh','.php','.rb','.swift','.sh','.bash','.zsh','.ps1','.bat','.cmd','.sql','.graphql','.gql','.proto','.dockerfile','.makefile','.gradle','.properties','.lock']);
 
     function projectIndexKey() { return `${PROJECT_INDEX_PREFIX}${workspaceContext.id}`; }
     let projectIndexCompilerLoadPromise = null;
@@ -67,6 +67,163 @@
         ecosystems: packageManifest ? ['node'] : []
       };
     }
+    function projectIndexBuildTopology(files = [], manifests = [], toolchains = {}) {
+      const records = Array.isArray(files) ? files : [];
+      const manifestRecords = Array.isArray(manifests) ? manifests : [];
+      const buildTargets = [], testTargets = [], qualityTargets = [], workflows = [], relationships = [];
+      const seenTargets = new Set();
+      const totals = { buildTargets: 0, testTargets: 0, qualityTargets: 0, workflows: 0, jobs: 0, relationships: 0 };
+      const truncation = { targets: false, workflows: false, jobs: false, commands: false, relationships: false };
+      const topologyManifestPattern = /(?:package\.json|pyproject\.toml|cargo\.toml|go\.(?:mod|work)|pom\.xml|build\.gradle(?:\.kts)?|settings\.gradle(?:\.kts)?|cmakelists\.txt|makefile|jenkinsfile|azure-pipelines\.ya?ml|bitbucket-pipelines\.ya?ml|\.gitlab-ci\.ya?ml)$/i;
+      const sourceTruncated = records.some(file => (file?.manifestText != null || topologyManifestPattern.test(String(file?.path || ''))) && (file?.manifestTruncated === true || file?.textTruncated === true || file?.analysisSourceTruncated === true));
+      const addRelationship = item => { totals.relationships++; if (relationships.length < 1000) relationships.push(item); else truncation.relationships = true; };
+      const addTarget = (kind, item) => {
+        const target = { ecosystem: String(item.ecosystem || 'unknown'), name: String(item.name || '').slice(0, 100), command: String(item.command || '').slice(0, 300), source: String(item.source || '').slice(0, 240), confidence: item.confidence || 'declared', ...(item.declaredCommand ? { declaredCommand: String(item.declaredCommand).slice(0, 400) } : {}), ...(Array.isArray(item.frameworks) && item.frameworks.length ? { frameworks: item.frameworks.slice(0, 8).map(value => String(value).slice(0, 40)) } : {}) };
+        if (!target.name || !target.command || !target.source) return;
+        const key = `${kind}|${target.source}|${target.name}|${target.command}`;
+        if (seenTargets.has(key)) return;
+        seenTargets.add(key);
+        const output = kind === 'build' ? buildTargets : kind === 'test' ? testTargets : qualityTargets;
+        const totalKey = kind === 'build' ? 'buildTargets' : kind === 'test' ? 'testTargets' : 'qualityTargets';
+        totals[totalKey]++;
+        if (output.length < 200) output.push(target); else truncation.targets = true;
+      };
+      const basename = path => String(path || '').split('/').pop().toLowerCase();
+      const classifyScript = (name, command) => {
+        const value = `${name} ${command}`.toLowerCase();
+        if (/(^|\b)(test|tests|spec|specs|jest|vitest|mocha|playwright|cypress|pytest|unittest|ctest)(\b|$)/.test(value)) return 'test';
+        if (/(^|\b)(lint|eslint|prettier|format|typecheck|type-check|check|audit|validate|static-analysis)(\b|$)/.test(value)) return 'quality';
+        if (/(^|\b)(build|bundle|compile|package|publish|release|tsc|vite|webpack|rollup|esbuild)(\b|$)/.test(value)) return 'build';
+        return 'other';
+      };
+      const manager = ['npm','pnpm','yarn','bun'].includes(toolchains.packageManager) ? toolchains.packageManager : '';
+      const runPrefix = manager ? (manager === 'npm' ? 'npm run' : `${manager} run`) : '<detected-package-manager> run';
+      for (const manifest of manifestRecords) {
+        if (basename(manifest.path) !== 'package.json') continue;
+        try {
+          const data = JSON.parse(manifest.text || '{}');
+          for (const [name, command] of Object.entries(data.scripts || {}).slice(0, 100)) {
+            if (typeof command !== 'string') continue;
+            const kind = classifyScript(name, command);
+            if (kind !== 'other') addTarget(kind, { ecosystem: 'node', name, command: `${runPrefix} ${name}`, source: manifest.path, confidence: 'declared', declaredCommand: command });
+          }
+        } catch (_) { /* Project Diagnostics reports malformed package metadata. */ }
+      }
+      for (const file of records) {
+        const path = String(file.path || '');
+        const name = basename(path);
+        const source = typeof file.manifestText === 'string' ? file.manifestText : (typeof file.text === 'string' ? file.text : '');
+        if (!source) continue;
+        const ext = name.includes('.') ? name.slice(name.lastIndexOf('.')) : '';
+        if (['.csproj', '.fsproj', '.vbproj', '.sln', '.slnx'].includes(ext)) {
+          const framework = [...source.matchAll(/<TargetFrameworks?>([^<]+)<\/TargetFrameworks?>/gi)].map(match => match[1].trim()).filter(Boolean).slice(0, 8);
+          const isTest = /<IsTestProject>\s*true\s*<\/IsTestProject>/i.test(source) || /Microsoft\.NET\.Test\.Sdk/i.test(source) || /(?:^|[/.])tests?(?:[/.]|$)/i.test(path);
+          addTarget('build', { ecosystem: 'dotnet', name: `build ${path}`, command: `dotnet build "${path}"`, source: path, confidence: 'declared', frameworks: framework });
+          if (isTest) addTarget('test', { ecosystem: 'dotnet', name: `test ${path}`, command: `dotnet test "${path}"`, source: path, confidence: 'declared', frameworks: framework });
+          for (const match of source.matchAll(/<ProjectReference\s+Include=["']([^"']+)["']/gi)) addRelationship({ from: path, to: match[1].replace(/\\/g, '/'), kind: 'project-reference', confidence: 'declared' });
+        } else if (name === 'go.mod' || name === 'go.work') {
+          addTarget('build', { ecosystem: 'go', name: 'build all packages', command: 'go build ./...', source: path, confidence: 'conventional' });
+          addTarget('test', { ecosystem: 'go', name: 'test all packages', command: 'go test ./...', source: path, confidence: 'conventional' });
+        } else if (name === 'cargo.toml') {
+          addTarget('build', { ecosystem: 'rust', name: 'build workspace', command: 'cargo build', source: path, confidence: 'conventional' });
+          addTarget('test', { ecosystem: 'rust', name: 'test workspace', command: 'cargo test', source: path, confidence: 'conventional' });
+        } else if (name === 'pyproject.toml') {
+          if (/\[tool\.pytest(?:\.ini_options)?\]|pytest/i.test(source)) addTarget('test', { ecosystem: 'python', name: 'pytest', command: 'python -m pytest', source: path, confidence: 'declared' });
+          if (/\[build-system\]/i.test(source)) addTarget('build', { ecosystem: 'python', name: 'build package', command: 'python -m build', source: path, confidence: 'declared' });
+        } else if (name === 'pom.xml') {
+          addTarget('build', { ecosystem: 'java-maven', name: 'Maven package', command: 'mvn package', source: path, confidence: 'conventional' });
+          addTarget('test', { ecosystem: 'java-maven', name: 'Maven tests', command: 'mvn test', source: path, confidence: 'conventional' });
+        } else if (/^build\.gradle(?:\.kts)?$|^settings\.gradle(?:\.kts)?$/.test(name)) {
+          addTarget('build', { ecosystem: 'java-gradle', name: 'Gradle build', command: './gradlew build', source: path, confidence: 'conventional' });
+          addTarget('test', { ecosystem: 'java-gradle', name: 'Gradle tests', command: './gradlew test', source: path, confidence: 'conventional' });
+        } else if (name === 'cmakelists.txt') {
+          addTarget('build', { ecosystem: 'cmake', name: 'CMake build', command: 'cmake --build <build-directory>', source: path, confidence: 'conventional' });
+          if (/\benable_testing\s*\(|\badd_test\s*\(/i.test(source)) addTarget('test', { ecosystem: 'cmake', name: 'CTest suite', command: 'ctest --test-dir <build-directory> --output-on-failure', source: path, confidence: 'declared' });
+        } else if (name === 'makefile') {
+          for (const match of source.matchAll(/^([A-Za-z0-9_.-]+)\s*:(?!\=)/gm)) {
+            const target = match[1];
+            if (/^(?:\.PHONY|\.DEFAULT|\.SUFFIXES|\.ONESHELL)$/.test(target)) continue;
+            const kind = classifyScript(target, target);
+            if (kind !== 'other') addTarget(kind, { ecosystem: 'make', name: target, command: `make ${target}`, source: path, confidence: 'declared' });
+          }
+        }
+        const workflowProvider = /\.github\/workflows\/[^/]+\.ya?ml$/i.test(path) ? 'GitHub Actions'
+          : /^\.gitlab-ci\.ya?ml$/i.test(path) ? 'GitLab CI'
+          : /^\.circleci\/config\.ya?ml$/i.test(path) ? 'CircleCI'
+          : /^azure-pipelines\.ya?ml$/i.test(name) ? 'Azure Pipelines'
+          : /^bitbucket-pipelines\.ya?ml$/i.test(name) ? 'Bitbucket Pipelines'
+          : name === 'jenkinsfile' ? 'Jenkins' : '';
+        if (workflowProvider) {
+          const lines = source.split(/\r?\n/);
+          const jobs = [];
+          let inJobs = false, currentJob = '', commands = [], blockIndent = null, blockLines = [], jobCount = 0, gitlabScriptIndent = null;
+          const flushBlock = () => { if (blockLines.length) addCommand(blockLines.join('\n')); blockLines = []; blockIndent = null; };
+          const addCommand = command => { if (commands.length < 40) commands.push(String(command).slice(0, 1200)); else truncation.commands = true; };
+          const flush = () => { flushBlock(); if (currentJob) { totals.jobs++; jobCount++; if (jobs.length < 60) jobs.push({ name: currentJob, commands: commands.slice(0, 40) }); else truncation.jobs = true; } commands = []; };
+          for (const line of lines) {
+            const indent = (line.match(/^\s*/) || [''])[0].length;
+            if (blockIndent !== null) {
+              if (!line.trim()) { if (blockLines.length < 40) blockLines.push(''); continue; }
+              if (indent > blockIndent) { if (blockLines.length < 40) blockLines.push(line.trim().slice(0, 300)); else truncation.commands = true; continue; }
+              flushBlock();
+            }
+            if (/^jobs\s*:/i.test(line.trim())) { inJobs = true; currentJob = ''; commands = []; continue; }
+            if (workflowProvider === 'GitHub Actions' && inJobs && indent === 0 && /^[A-Za-z0-9_.-]+\s*:/.test(line.trim())) { flush(); inJobs = false; }
+            if (workflowProvider === 'GitHub Actions' && inJobs && indent === 2) {
+              const jobMatch = line.match(/^\s{2}([A-Za-z0-9_.-]+)\s*:/);
+              if (jobMatch) { flush(); currentJob = jobMatch[1]; continue; }
+            }
+            if (workflowProvider !== 'GitHub Actions' && indent <= 2 && /^[A-Za-z0-9_.-]+\s*:/.test(line.trim()) && !/^(?:stages|variables|workflow|default|include|image|services|cache|before_script|after_script|definitions|pipelines|trigger|pool|steps|script)\s*:/i.test(line.trim())) {
+              flush(); currentJob = line.trim().split(':')[0];
+            }
+            if (workflowProvider === 'GitLab CI' && currentJob && /^\s*script\s*:\s*$/i.test(line)) { gitlabScriptIndent = indent; continue; }
+            if (workflowProvider === 'GitLab CI' && gitlabScriptIndent !== null) {
+              if (line.trim() && indent <= gitlabScriptIndent) gitlabScriptIndent = null;
+              else if (indent > gitlabScriptIndent) { const listCommand = line.match(/^\s*-\s*(.+)$/); if (listCommand) addCommand(listCommand[1].trim()); continue; }
+            }
+            const runMatch = line.match(/^\s*(?:-\s*)?(?:run|script)\s*:\s*(.*?)\s*$/i)
+              || (workflowProvider === 'Jenkins' ? line.match(/^\s*(?:sh|bat)\s+["'](.+?)["']\s*;?$/i) : null);
+            if (currentJob && runMatch?.[1]) {
+              const command = runMatch[1].trim();
+              if (/^(?:[|>](?:[-+])?)$/.test(command)) {
+                blockIndent = indent;
+                blockLines = [];
+              } else {
+                addCommand(command.replace(/^['"]|['"]$/g, '').slice(0, 300));
+              }
+            }
+          }
+          flush();
+          const workflow = { path, provider: workflowProvider, jobs: jobs.map(job => ({ name: job.name, commands: job.commands })), jobCount, confidence: 'static-yaml-heuristic' };
+          totals.workflows++;
+          if (workflows.length < 100) workflows.push(workflow); else truncation.workflows = true;
+          for (const job of jobs) for (const command of job.commands) {
+            const related = [...buildTargets, ...testTargets, ...qualityTargets].filter(target => {
+              const tokens = [target.name.toLowerCase(), target.command.toLowerCase().replace(/"/g, '')];
+              return tokens.some(token => token.length > 2 && command.toLowerCase().includes(token));
+            });
+            for (const target of related.slice(0, 20)) addRelationship({ from: path, to: target.source, kind: 'workflow-invokes-target', workflow: path, job: job.name, target: target.name, confidence: 'heuristic' });
+          }
+        }
+      }
+      const ecosystems = [...new Set([...buildTargets, ...testTargets, ...qualityTargets].map(item => item.ecosystem))].sort();
+      return {
+        available: true,
+        ecosystems,
+        buildTargets,
+        testTargets,
+        qualityTargets,
+        workflows,
+        relationships,
+        counts: { ...totals },
+        truncated: sourceTruncated || Object.values(truncation).some(Boolean),
+        sourceTruncated,
+        truncation,
+        executionPerformed: false,
+        note: `Build, test and CI topology is inferred from indexed manifests and workflow text. Commands are discovered or conventional suggestions only; RunMind has not executed them, resolved every runtime dependency, or verified remote CI status.${sourceTruncated ? ' One or more source manifests were truncated by index limits.' : ''}${Object.values(truncation).some(Boolean) ? ' One or more topology result limits were reached; inspect truncation metadata before treating the topology as exhaustive.' : ''}`
+      };
+    }
+
     function projectIndexLocalImportGraph(files, manifests = []) {
       const known = new Set(files.map(file => file.path.replace(/\\/g,'/')));
       const normalizePath = value => {
@@ -748,7 +905,7 @@
     async function loadProjectIndex() {
       if (!agentDirectoryHandle) throw new Error('Select and authorize a project workspace first.');
       const value = await workspaceDbAction('readonly','get',undefined,projectIndexKey());
-      return value && value.version===7 && value.contextId===workspaceContext.id ? value : null;
+      return value && value.version===8 && value.contextId===workspaceContext.id ? value : null;
     }
     function projectIndexAnalyzeTypeScriptProgram(files, manifests = []) {
       const ts = globalThis.ts;
@@ -866,7 +1023,7 @@
       const files = [], manifests = [], technologies = new Set(), visitedPaths = new Set();
       let entries=0, scanned=0, readBytes=0, coverageBytes=0, reused=0, skipped=0, truncated=false, reason='';
       const stop = value => { truncated=true; if(!reason) reason=value; };
-      const manifestNames = new Set(['package.json','dockerfile','makefile','package-lock.json','pnpm-lock.yaml','yarn.lock','bun.lock','bun.lockb']);
+      const manifestNames = new Set(['package.json','dockerfile','makefile','package-lock.json','pnpm-lock.yaml','yarn.lock','bun.lock','bun.lockb','go.mod','go.work','cargo.toml','pyproject.toml','pom.xml','build.gradle','build.gradle.kts','settings.gradle','settings.gradle.kts','cmakelists.txt','jenkinsfile','.gitlab-ci.yml','.gitlab-ci.yaml','gitlab-ci.yml','gitlab-ci.yaml','azure-pipelines.yml','azure-pipelines.yaml','bitbucket-pipelines.yml','bitbucket-pipelines.yaml']);
       async function visit(dir,prefix,depth,coverageOnly=false) {
         if(signal?.aborted){stop('cancelled');return;}
         if(depth>PROJECT_INDEX_LIMITS.depth){stop('depth limit reached');return;}
@@ -882,7 +1039,7 @@
           visitedPaths.add(path);
           if(PROJECT_INDEX_SKIP_FILES.test(name)) { skipped++; continue; }
           const lower=name.toLowerCase(), ext=lower.match(/\.[^.]+$/)?.[0]||'';
-          const isManifest=manifestNames.has(lower)||(lower.startsWith('tsconfig.')&&lower.endsWith('.json'));
+          const isManifest=manifestNames.has(lower)||(lower.startsWith('tsconfig.')&&lower.endsWith('.json'))||(/\.github\/workflows\/[^/]+\.ya?ml$/i.test(path))||(/\.circleci\/config\.ya?ml$/i.test(path));
           const coverageEvidence=/^(?:[^/]+\/)*coverage\/(?:coverage-final\.json|coverage-summary\.json|lcov\.info)$/i.test(path)||/^(?:[^/]+\/)*\.nyc_output\/out\.json$/i.test(path);
           if(coverageOnly&&!coverageEvidence){skipped++;continue;}
           if(!isManifest&&!coverageEvidence&&!PROJECT_INDEX_TEXT_EXTENSIONS.has(ext)) { skipped++; continue; }
@@ -902,7 +1059,7 @@
             const language=projectIndexLanguage(path);
             if ((language==='typescript' || ext==='.jsx') && !globalThis.ts?.createSourceFile) { try { await projectIndexEnsureTypeScriptCompiler(); } catch (_) { /* Heuristic fallback remains available if the offline compiler bundle cannot load. */ } }
             const extracted=projectIndexExtract(text,language,path);
-            const record={path,size:file.size,lastModified:file.lastModified,language,analysisEngine:extracted.engine||'regex-fallback',parseError:extracted.parseError||null,imports:extracted.imports||[],symbols:extracted.symbols||[],symbolDetails:extracted.symbolDetails||[],declarationRanges:extracted.declarationRanges||[],dynamicDependencySignals:extracted.dynamicDependencySignals||[],identifierOccurrences:extracted.identifierOccurrences||[],references:extracted.references||[],calls:extracted.calls||[],exports:extracted.exports||[],importBindings:extracted.importBindings||[],manifestText:isManifest?text.slice(0,64000):null,coverageDataText:coverageEvidence?text.slice(0,PROJECT_INDEX_LIMITS.coverageFileBytes):null,analysisSource:['javascript','typescript','html','css','svg'].includes(language)?text.slice(0,256*1024):null,text:text.slice(0,Math.min(text.length,160000)).toLowerCase()};
+            const record={path,size:file.size,lastModified:file.lastModified,language,analysisEngine:extracted.engine||'regex-fallback',parseError:extracted.parseError||null,imports:extracted.imports||[],symbols:extracted.symbols||[],symbolDetails:extracted.symbolDetails||[],declarationRanges:extracted.declarationRanges||[],dynamicDependencySignals:extracted.dynamicDependencySignals||[],identifierOccurrences:extracted.identifierOccurrences||[],references:extracted.references||[],calls:extracted.calls||[],exports:extracted.exports||[],importBindings:extracted.importBindings||[],manifestText:isManifest?text.slice(0,64000):null,manifestTruncated:isManifest&&text.length>64000,textTruncated:text.length>160000,analysisSource:['javascript','typescript','html','css','svg'].includes(language)?text.slice(0,256*1024):null,analysisSourceTruncated:['javascript','typescript','html','css','svg'].includes(language)&&text.length>256*1024,coverageDataText:coverageEvidence?text.slice(0,PROJECT_INDEX_LIMITS.coverageFileBytes):null,text:text.slice(0,Math.min(text.length,160000))};
             files.push(record);
             if(isManifest) manifests.push({path,text:text.slice(0,64000)});
             if(language!=='text') technologies.add(language);
@@ -931,10 +1088,11 @@
       for(const binding of compilerAnalysis.resolvedBindings||[]){const key=[binding.from,binding.to,binding.source,binding.local,binding.imported].join('|');if(!resolvedKeys.has(key)){importGraph.resolvedBindings.push(binding);resolvedKeys.add(key);}}
       importGraph.dynamicDependencySignals=files.flatMap(file=>(file.dynamicDependencySignals||[]).map(signal=>({path:file.path,...signal}))).slice(0,5000);
       importGraph.compilerAnalysis={supported:compilerAnalysis.supported!==false,compilerVersion:compilerAnalysis.compilerVersion||null,filesAnalyzed:compilerAnalysis.filesAnalyzed||0,truncated:!!compilerAnalysis.truncated,crossFileReferences:compilerAnalysis.crossFileReferences?.length||0,note:compilerAnalysis.note||compilerAnalysis.reason||''};
-      const index={version:7,contextId:workspaceContext.id,rootName:agentDirectoryHandle.name||workspaceContext.folderName||'workspace',createdAt:previous?.createdAt||new Date().toISOString(),updatedAt:new Date().toISOString(),files,manifests:manifests.map(({path,text})=>({path,text})),technologies:[...technologies].sort(),frameworks,dependencies,toolchains,importGraph,stats:{files:files.length,scanned,entries,readBytes,reused,removed,skipped,truncated,reason}};
+      const buildTopology=projectIndexBuildTopology(files,manifests,toolchains);
+      const index={version:8,contextId:workspaceContext.id,rootName:agentDirectoryHandle.name||workspaceContext.folderName||'workspace',createdAt:previous?.createdAt||new Date().toISOString(),updatedAt:new Date().toISOString(),files,manifests:manifests.map(({path,text})=>({path,text})),technologies:[...technologies].sort(),frameworks,dependencies,toolchains,importGraph,buildTopology,stats:{files:files.length,scanned,entries,readBytes,reused,removed,skipped,truncated,reason}};
       await workspaceDbAction('readwrite','put',index,projectIndexKey());
       projectIndexStatus?.(index);
-      return {root:index.rootName,files:index.stats.files,scanned,entries,readBytes,reused,removed,skipped,truncated,reason,technologies:index.technologies,frameworks:index.frameworks,dependencies:index.dependencies.slice(0,100),toolchains:index.toolchains,importGraphSummary:{localImportEdges:index.importGraph?.localImportEdges?.length||0,resolvedBindings:index.importGraph?.resolvedBindings?.length||0,unresolvedBindings:index.importGraph?.unresolvedBindings?.length||0,circularDependencies:index.importGraph?.circularDependencies?.length||0,externalImports:index.importGraph?.externalImports?.length||0,mostImportedFiles:index.importGraph?.filesWithIncomingImports||[],note:index.importGraph?.note},updatedAt:index.updatedAt};
+      return {root:index.rootName,version:index.version,files:index.stats.files,scanned,entries,readBytes,reused,removed,skipped,truncated,reason,technologies:index.technologies,frameworks:index.frameworks,dependencies:index.dependencies.slice(0,100),toolchains:index.toolchains,buildTopology:{ecosystems:index.buildTopology.ecosystems,counts:index.buildTopology.counts,truncated:index.buildTopology.truncated,buildTargets:index.buildTopology.buildTargets.slice(0,30),testTargets:index.buildTopology.testTargets.slice(0,30),workflows:index.buildTopology.workflows.slice(0,30)},importGraphSummary:{localImportEdges:index.importGraph?.localImportEdges?.length||0,resolvedBindings:index.importGraph?.resolvedBindings?.length||0,unresolvedBindings:index.importGraph?.unresolvedBindings?.length||0,circularDependencies:index.importGraph?.circularDependencies?.length||0,externalImports:index.importGraph?.externalImports?.length||0,mostImportedFiles:index.importGraph?.filesWithIncomingImports||[],note:index.importGraph?.note},updatedAt:index.updatedAt};
     }
     async function searchProjectIndex(query,{limit=30,kind='all'}={}) {
       const index=await loadProjectIndex();
@@ -944,7 +1102,7 @@
       const hits=[];
       for(const file of index.files){
         let score=0; const matches=[];
-        if(kind!=='symbols') for(const term of terms){if(file.path.toLowerCase().includes(term)){score+=5;matches.push(`path:${term}`);} if(file.text?.includes(term)){score+=2;matches.push(`text:${term}`);}}
+        if(kind!=='symbols') for(const term of terms){if(file.path.toLowerCase().includes(term)){score+=5;matches.push(`path:${term}`);} if(file.text?.toLowerCase().includes(term)){score+=2;matches.push(`text:${term}`);}}
         if(kind==='all'||kind==='symbols') for(const symbol of file.symbols||[]) for(const term of terms) if(symbol.toLowerCase().includes(term)){score+=8;matches.push(`symbol:${symbol}`);}
         if(kind==='all') for(const imported of file.imports||[]) for(const term of terms) if(imported.toLowerCase().includes(term)){score+=3;matches.push(`import:${imported}`);}
         if(score) hits.push({path:file.path,language:file.language,score,matches:[...new Set(matches)].slice(0,12),symbols:(file.symbols||[]).filter(symbol=>terms.some(term=>symbol.toLowerCase().includes(term))).slice(0,20),symbolDetails:(file.symbolDetails||[]).filter(symbol=>terms.some(term=>symbol.name.toLowerCase().includes(term))).slice(0,20),references:(file.references||[]).filter(ref=>terms.includes(ref.name.toLowerCase())).slice(0,30),exports:(file.exports||[]).slice(0,30),analysisEngine:file.analysisEngine||'regex-fallback',parseError:file.parseError||null,imports:(file.imports||[]).slice(0,20)});
@@ -952,6 +1110,160 @@
       hits.sort((a,b)=>b.score-a.score||a.path.localeCompare(b.path));
       return {query,kind,indexUpdatedAt:index.updatedAt,totalMatches:hits.length,results:hits.slice(0,Math.max(1,Math.min(100,limit))),note:'The persistent index is refreshed automatically when a workspace is selected and periodically while the chat is open; manual refresh remains available.'};
     }
+    function projectIndexRetrieveContext(index, query, options = {}) {
+      if (!index || !Array.isArray(index.files)) return { available: false, message: 'Build the project index before retrieving project context.' };
+      const maxFiles = Math.max(1, Math.min(16, Math.floor(Number(options.maxFiles) || 8)));
+      const maxTokens = Math.max(256, Math.min(6000, Math.floor(Number(options.maxTokens) || 1600)));
+      const maxCharacters = maxTokens * 4;
+      const stopWords = new Set(['about','after','again','also','and','are','can','could','does','each','explain','find','from','give','have','how','into','its','list','make','more','need','please','show','that','the','their','them','then','this','what','when','where','which','with','would','your','project','application','code','file','files','using','used','use']);
+      const terms = [...new Set(String(query || '').toLowerCase().split(/[^a-z0-9_.$-]+/).filter(term => term.length > 2 && !stopWords.has(term)))].slice(0, 24);
+      const buildTopology = index.buildTopology || {};
+      const topologyRows = [
+        ...(buildTopology.buildTargets || []).map(item => ({ kind: 'build', item })),
+        ...(buildTopology.testTargets || []).map(item => ({ kind: 'test', item })),
+        ...(buildTopology.qualityTargets || []).map(item => ({ kind: 'quality', item }))
+      ];
+      const topologyScore = row => {
+        const haystack = `${row.kind} ${row.item.name || ''} ${row.item.command || ''} ${row.item.source || ''}`.toLowerCase();
+        return terms.reduce((score, term) => score + (haystack.includes(term) ? 1 : 0), 0);
+      };
+      topologyRows.sort((a,b) => topologyScore(b) - topologyScore(a) || a.kind.localeCompare(b.kind) || String(a.item.name).localeCompare(String(b.item.name)));
+      const topologyLines = [];
+      if (buildTopology.available !== false && (topologyRows.length || (buildTopology.workflows || []).length || (buildTopology.ecosystems || []).length)) {
+        topologyLines.push('BUILD / TEST / CI TOPOLOGY (STATIC DISCOVERY; COMMANDS NOT EXECUTED)');
+        if (buildTopology.ecosystems?.length) topologyLines.push(`Ecosystems: ${buildTopology.ecosystems.slice(0, 10).join(', ')}`);
+        if (buildTopology.counts) topologyLines.push(`Detected targets: ${buildTopology.counts.buildTargets || 0} build, ${buildTopology.counts.testTargets || 0} test, ${buildTopology.counts.qualityTargets || 0} quality; ${buildTopology.counts.workflows || 0} workflow(s); ${buildTopology.counts.relationships || 0} relationship(s).`);
+        for (const row of topologyRows.slice(0, 12)) topologyLines.push(`- ${row.kind}: ${String(row.item.name || '').slice(0, 100)} — ${String(row.item.command || '').slice(0, 180)} [${String(row.item.source || '').slice(0, 120)}; ${row.item.confidence || 'inferred'}]`);
+        const workflowRows = [...(buildTopology.workflows || [])].map(workflow => ({ ...workflow, score: terms.reduce((score, term) => score + (`${workflow.path} ${workflow.provider} ${(workflow.jobs || []).map(job => `${job.name} ${(job.commands || []).join(' ')}`).join(' ')}`.toLowerCase().includes(term) ? 1 : 0), 0) })).sort((a,b) => b.score - a.score || String(a.path).localeCompare(String(b.path))).slice(0, 5);
+        for (const workflow of workflowRows) {
+          const jobs = (workflow.jobs || []).slice(0, 4).map(job => `${String(job.name).slice(0, 60)}${job.commands?.length ? `: ${job.commands.slice(0, 2).join(' | ').slice(0, 180)}` : ''}`).join('; ');
+          topologyLines.push(`- workflow ${workflow.provider || 'CI'} ${String(workflow.path || '').slice(0, 120)}: ${jobs || 'job names discovered'}`);
+        }
+        if (buildTopology.truncated) topologyLines.push(`Topology is partial. ${String(buildTopology.note || 'Some indexed declarations or relationships were omitted by source or result limits.').slice(0, 240)}`);
+      }
+      const topologyBudgetCharacters = topologyLines.length ? Math.min(1200, Math.max(180, Math.floor(maxCharacters * 0.18))) : 0;
+      let topologyText = topologyLines.join('\n');
+      let topologyTruncated = !!buildTopology.truncated;
+      if (topologyText.length > topologyBudgetCharacters) { topologyText = topologyText.slice(0, Math.max(0, topologyBudgetCharacters - 36)) + '\n…[topology summary truncated]'; topologyTruncated = true; }
+      const sourceBudgetCharacters = Math.max(0, maxCharacters - topologyText.length);
+      if (!terms.length) return { available: true, query: String(query || '').slice(0, 300), strategy: 'no-query-terms', candidates: 0, selectedFiles: [], topologyText, topologyTruncated, estimatedTokens: Math.ceil(topologyText.length / 4), budgetTokens: maxTokens, truncated: topologyTruncated, indexCoverage: index.stats?.truncated || index.files.some(file => file.textTruncated || file.analysisSourceTruncated || file.manifestTruncated) ? 'partial-index' : 'bounded-index-scope', note: 'The request did not contain enough distinct search terms to retrieve source snippets. Static build/test/CI topology may still be included; absence from the summary is not proof that a target or workflow does not exist.' };
+      const files = index.files;
+      const documentFrequency = new Map(terms.map(term => [term, files.reduce((count, file) => count + (String(file.path || '').toLowerCase().includes(term) || String(file.text || '').toLowerCase().includes(term) || (file.symbols || []).some(symbol => String(symbol).toLowerCase().includes(term)) ? 1 : 0), 0)]));
+      const candidates = [];
+      for (const file of files) {
+        const path = String(file.path || '');
+        const lowerPath = path.toLowerCase();
+        const body = String(file.text || '').toLowerCase();
+        const symbols = (file.symbolDetails || []).map(item => String(item.name || '')).concat(file.symbols || []).join(' ').toLowerCase();
+        const imports = (file.imports || []).join(' ').toLowerCase();
+        const refs = (file.references || []).map(item => String(item.name || '')).join(' ').toLowerCase();
+        let score = 0;
+        const reasons = [];
+        for (const term of terms) {
+          const idf = 1 + Math.log((files.length + 1) / ((documentFrequency.get(term) || 0) + 1));
+          if (lowerPath.includes(term)) { score += 9 * idf; reasons.push(`path matches “${term}”`); }
+          if (symbols.includes(term)) { score += 11 * idf; reasons.push(`symbol matches “${term}”`); }
+          if (imports.includes(term)) { score += 3 * idf; reasons.push(`dependency reference matches “${term}”`); }
+          if (refs.includes(term)) { score += 4 * idf; reasons.push(`identifier reference matches “${term}”`); }
+          const occurrences = body.split(term).length - 1;
+          if (occurrences) { score += Math.min(8, Math.sqrt(occurrences)) * 1.8 * idf; reasons.push(`source text contains “${term}”`); }
+        }
+        if (score > 0) candidates.push({ file, score, reasons: [...new Set(reasons)].slice(0, 8), related: false });
+      }
+      candidates.sort((a, b) => b.score - a.score || String(a.file.path).localeCompare(String(b.file.path)));
+      const byPath = new Map(files.map(file => [file.path, file]));
+      const selected = [];
+      const selectedPaths = new Set();
+      const add = (file, score, reasons, related = false) => {
+        if (!file || selectedPaths.has(file.path) || selected.length >= maxFiles) return;
+        selectedPaths.add(file.path);
+        selected.push({ file, score, reasons, related });
+      };
+      for (const item of candidates.slice(0, Math.min(4, maxFiles))) add(item.file, item.score, item.reasons);
+      if (options.includeNeighbors !== false && selected.length) {
+        const edgeRows = [ ...(index.importGraph?.localImportEdges || []), ...(index.importGraph?.resolvedBindings || []).map(item => ({ from: item.from, to: item.to, kind: 'resolved-import' })), ...(index.importGraph?.crossFileReferences || []).map(item => ({ from: item.path, to: item.targetPath, kind: 'symbol-reference' })) ];
+        const seeds = new Set(selected.map(item => item.file.path));
+        const neighbors = new Map();
+        for (const edge of edgeRows) {
+          let relatedPath = '';
+          if (seeds.has(edge.from)) relatedPath = edge.to;
+          else if (seeds.has(edge.to)) relatedPath = edge.from;
+          if (!relatedPath || seeds.has(relatedPath)) continue;
+          const relatedFile = byPath.get(relatedPath);
+          if (!relatedFile) continue;
+          const existing = neighbors.get(relatedPath) || { file: relatedFile, weight: 0, reasons: new Set() };
+          existing.weight += /test|spec/i.test(relatedPath) ? 1.0 : 0.65;
+          existing.reasons.add(/test|spec/i.test(relatedPath) ? 'related test/import relationship' : 'local dependency relationship');
+          neighbors.set(relatedPath, existing);
+        }
+        for (const neighbor of [...neighbors.values()].sort((a,b) => b.weight - a.weight || a.file.path.localeCompare(b.file.path))) add(neighbor.file, neighbor.weight, [...neighbor.reasons], true);
+      }
+      if (!selected.length) {
+        const fallback = files.filter(file => /^(?:readme(?:\.[^/]+)?|package\.json|pyproject\.toml|cargo\.toml|go\.mod|pom\.xml|makefile|dockerfile)$/i.test(String(file.path || '').split('/').pop())).slice(0, maxFiles);
+        for (const file of fallback) add(file, 0.1, ['repository overview fallback'], true);
+      }
+      let remaining = sourceBudgetCharacters;
+      const selectedFiles = [];
+      const excerptFor = (file, budget) => {
+        const source = String(file.analysisSource || file.manifestText || file.text || '');
+        if (!source || budget < 160) return { content: '', omitted: source.length > 0, lines: [] };
+        const lines = source.split(/\r?\n/);
+        const matching = [];
+        for (let index = 0; index < lines.length; index++) if (terms.some(term => lines[index].toLowerCase().includes(term))) matching.push(index);
+        const indexes = new Set();
+        const addRange = (start, end) => { for (let line = Math.max(0, start); line <= Math.min(lines.length - 1, end); line++) indexes.add(line); };
+        if (matching.length) for (const line of matching.slice(0, 24)) addRange(line - 2, line + 2);
+        else addRange(0, Math.min(lines.length - 1, 24));
+        const ordered = [...indexes].sort((a,b) => a-b);
+        const chunks = [];
+        let last = -2;
+        for (const line of ordered) {
+          if (line > last + 1) chunks.push('…');
+          chunks.push(`${line + 1}: ${lines[line]}`);
+          last = line;
+        }
+        let content = chunks.join('\n');
+        const sourceTruncated = file.analysisSource != null ? file.analysisSourceTruncated === true : file.manifestText != null ? file.manifestTruncated === true : file.textTruncated === true;
+        let omitted = ordered.length < lines.length || sourceTruncated;
+        if (content.length > budget) { content = content.slice(0, Math.max(0, budget - 40)) + '\n…[snippet budget reached]'; omitted = true; }
+        return { content, omitted, lines: ordered.map(line => line + 1) };
+      };
+      for (const item of selected) {
+        if (remaining < 200) break;
+        const path = String(item.file.path || '');
+        const header = `FILE: ${path}\nLANGUAGE: ${item.file.language || 'text'}\nRELEVANCE: ${item.score.toFixed(2)}${item.related ? ' (related evidence)' : ''}\nWHY SELECTED: ${item.reasons.join('; ')}\n`;
+        const perFile = Math.min(remaining, Math.max(360, Math.floor(maxCharacters / Math.max(1, selected.length))));
+        const excerpt = excerptFor(item.file, Math.max(160, perFile - header.length));
+        const block = `${header}${excerpt.content}`;
+        const size = block.length;
+        if (!excerpt.content || size > remaining) continue;
+        selectedFiles.push({ path, language: item.file.language || 'text', size: Number(item.file.size) || 0, lastModified: Number(item.file.lastModified) || 0, score: Math.round(item.score * 100) / 100, related: item.related, reasons: item.reasons, lineNumbers: excerpt.lines.slice(0, 80), content: excerpt.content, truncated: excerpt.omitted });
+        remaining -= size;
+      }
+      const usedCharacters = topologyText.length + sourceBudgetCharacters - remaining;
+      const estimatedTokens = Math.ceil(usedCharacters / 4);
+      const selectedEvidencePaths = new Set(selectedFiles.map(item => item.path));
+      const omittedCandidateCount = candidates.filter(item => !selectedEvidencePaths.has(item.file.path)).length;
+      return {
+        available: true,
+        query: String(query || '').slice(0, 300),
+        strategy: 'ranked-lexical-plus-relationship-expansion',
+        terms,
+        candidates: candidates.length,
+        selectedFiles,
+        topologyText,
+        topologyTruncated,
+        estimatedTokens,
+        budgetTokens: maxTokens,
+        budgetCharacters: maxCharacters,
+        omittedCandidateCount,
+        truncated: topologyTruncated || selectedFiles.some(item => item.truncated) || omittedCandidateCount > 0 || selectedFiles.length < selected.length,
+        indexCoverage: index.stats?.truncated || files.some(file => file.textTruncated || file.analysisSourceTruncated || file.manifestTruncated) ? 'partial-index' : 'bounded-index-scope',
+        indexUpdatedAt: index.updatedAt || null,
+        note: 'The retrieval set is a relevance-ranked sample from the current local index. Related files are added through indexed import/reference edges. Search and indexing are bounded; absence from the retrieved context does not prove a symbol, dependency, or test does not exist.'
+      };
+    }
+
     function projectIndexCrossFileReferences(files, graph, { path = '', name = '', limit = 200 } = {}) {
       const byPath = new Map((files || []).map(file => [file.path, file]));
       const results = [];
@@ -991,7 +1303,8 @@
     async function getProjectIndexOverview() {
       const index=await loadProjectIndex();
       if(!index) return {indexed:false,message:'No project index has been built.'};
-      return {indexed:true,root:index.rootName,updatedAt:index.updatedAt,stats:index.stats,technologies:index.technologies,frameworks:index.frameworks,dependencies:index.dependencies,toolchains:index.toolchains||null,analysis:{acornFiles:index.files.filter(item=>String(item.analysisEngine||'').startsWith('acorn')).length,typescriptCompilerFiles:index.files.filter(item=>String(item.analysisEngine||'').startsWith('typescript-compiler-api')).length,typescriptProgramFiles:index.importGraph?.compilerAnalysis?.filesAnalyzed||0,typescriptCrossFileReferences:index.importGraph?.compilerAnalysis?.crossFileReferences||0,callSites:index.files.reduce((sum,item)=>sum+(item.calls?.length||0),0),parseErrors:index.files.filter(item=>item.parseError).length,regexFallbackFiles:index.files.filter(item=>item.analysisEngine==='regex-fallback').length,svgFiles:index.files.filter(item=>item.language==='svg').length},compilerAnalysis:index.importGraph?.compilerAnalysis||null,importGraph:index.importGraph?{localImportEdges:index.importGraph.localImportEdges.length,resolvedBindings:index.importGraph.resolvedBindings?.length||0,unresolvedBindings:index.importGraph.unresolvedBindings?.length||0,circularDependencies:index.importGraph.circularDependencies?.length||0,externalImports:index.importGraph.externalImports?.length||0,filesWithIncomingImports:index.importGraph.filesWithIncomingImports,note:index.importGraph.note}:null,manifests:index.manifests.map(item=>item.path),topLevel:index.files.filter(item=>!item.path.includes('/')).map(item=>item.path).slice(0,100)};
+      const topology = index.buildTopology || projectIndexBuildTopology(index.files, index.manifests, index.toolchains);
+      return {indexed:true,root:index.rootName,updatedAt:index.updatedAt,version:index.version,stats:index.stats,technologies:index.technologies,frameworks:index.frameworks,dependencies:index.dependencies,toolchains:index.toolchains||null,analysis:{acornFiles:index.files.filter(item=>String(item.analysisEngine||'').startsWith('acorn')).length,typescriptCompilerFiles:index.files.filter(item=>String(item.analysisEngine||'').startsWith('typescript-compiler-api')).length,typescriptProgramFiles:index.importGraph?.compilerAnalysis?.filesAnalyzed||0,typescriptCrossFileReferences:index.importGraph?.compilerAnalysis?.crossFileReferences||0,callSites:index.files.reduce((sum,item)=>sum+(item.calls?.length||0),0),parseErrors:index.files.filter(item=>item.parseError).length,regexFallbackFiles:index.files.filter(item=>item.analysisEngine==='regex-fallback').length,svgFiles:index.files.filter(item=>item.language==='svg').length},compilerAnalysis:index.importGraph?.compilerAnalysis||null,importGraph:index.importGraph?{localImportEdges:index.importGraph.localImportEdges.length,resolvedBindings:index.importGraph.resolvedBindings?.length||0,unresolvedBindings:index.importGraph.unresolvedBindings?.length||0,circularDependencies:index.importGraph.circularDependencies?.length||0,externalImports:index.importGraph.externalImports?.length||0,filesWithIncomingImports:index.importGraph.filesWithIncomingImports,note:index.importGraph.note}:null,buildTopology:{ecosystems:topology.ecosystems,counts:topology.counts,buildTargets:topology.buildTargets.slice(0,40),testTargets:topology.testTargets.slice(0,40),qualityTargets:topology.qualityTargets.slice(0,40),workflows:topology.workflows.slice(0,40),relationships:topology.relationships.slice(0,100),truncated:topology.truncated,executionPerformed:false,note:topology.note},manifests:index.manifests.map(item=>item.path),topLevel:index.files.filter(item=>!item.path.includes('/')).map(item=>item.path).slice(0,100)};
     }
 
     function projectIndexNormalizePath(value) {
@@ -1125,8 +1438,9 @@
         .filter(item => item.incomingImports >= 2 || item.outgoingImports >= 8).sort((a, b) => (b.incomingImports + b.outgoingImports) - (a.incomingImports + a.outgoingImports)).slice(0, 40);
       return {
         available: true, root: index.rootName, indexedAt: index.updatedAt,
-        scope: 'Language-aware code analysis is limited to JavaScript, TypeScript, JSX/TSX, HTML and CSS; SVG is indexed as a first-class vector asset and its local href/xlink:href references are inspected. Original bounded source text is retained for HTML/CSS/SVG reference extraction so case-sensitive local paths are preserved. Other source files are generic text only.',
+        scope: 'Language-aware code analysis is limited to JavaScript, TypeScript, JSX/TSX, HTML and CSS; SVG is indexed as a first-class vector asset and its local href/xlink:href references are inspected. Original bounded source text is retained for evidence retrieval and case-sensitive local path analysis. Build/test/CI topology is statically parsed from recognized manifests and workflow files; it is not proof of executable tool availability or successful runs. Other source files are generic text only.',
         modules, entryPoints: uniqueEntries, assetReferences: assetReferences.slice(0, 2500), assetReferencesTruncated: assetReferences.length >= 2500,
+        buildTopology: (() => { const topology = index.buildTopology || projectIndexBuildTopology(files, index.manifests, index.toolchains); return { ecosystems: topology.ecosystems, counts: topology.counts, buildTargets: topology.buildTargets.slice(0, 60), testTargets: topology.testTargets.slice(0, 60), qualityTargets: topology.qualityTargets.slice(0, 60), workflows: topology.workflows.slice(0, 40), relationships: topology.relationships.slice(0, 120), truncated: topology.truncated, executionPerformed: false, note: topology.note }; })(),
         dependencyDirection: { localImportEdges: edges.length, resolvedBindings: index.importGraph?.resolvedBindings?.length || 0, unresolvedBindings: index.importGraph?.unresolvedBindings?.length || 0, circularDependencies: index.importGraph?.circularDependencies || [], note: index.importGraph?.note || '' },
         highCouplingModules: hotspots,
         boundaries: modules.map(item => item.directory),
@@ -1550,7 +1864,7 @@
       const validVersion = !!version && /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/.test(version);
       add('version', !version ? 'warning' : validVersion ? 'pass' : 'fail', !version ? 'No root package version was found in package.json.' : validVersion ? `Root package version is ${version}.` : `Root package version '${version}' is not valid SemVer.`, version ? ['package.json'] : []);
       const changelogRecord = changelog ? (index.files || []).find(file => file.path === changelog) : null;
-      add('changelog', changelog ? (version && changelogRecord?.text?.includes(version.toLowerCase()) ? 'pass' : 'warning') : 'warning', changelog ? (version && changelogRecord?.text?.includes(version.toLowerCase()) ? 'Changelog references the current package version.' : 'A changelog exists, but the current package version was not found in its indexed text.') : 'No conventional changelog file was found.', changelog ? [changelog] : []);
+      add('changelog', changelog ? (version && changelogRecord?.text?.toLowerCase().includes(version.toLowerCase()) ? 'pass' : 'warning') : 'warning', changelog ? (version && changelogRecord?.text?.toLowerCase().includes(version.toLowerCase()) ? 'Changelog references the current package version.' : 'A changelog exists, but the current package version was not found in its indexed text.') : 'No conventional changelog file was found.', changelog ? [changelog] : []);
       add('readme', readme ? 'pass' : 'warning', readme ? 'A README file is present.' : 'No README file was found.', readme ? [readme] : []);
       add('tests', testFiles.length ? 'pass' : 'warning', testFiles.length ? `${testFiles.length} test files were discovered.` : 'No conventional test files were discovered.', testFiles.slice(0, 20));
       add('ci', ciFiles.length ? 'pass' : 'warning', ciFiles.length ? `${ciFiles.length} CI configuration files were found.` : 'No recognized CI configuration was found.', ciFiles.slice(0, 20));

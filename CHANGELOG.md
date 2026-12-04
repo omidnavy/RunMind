@@ -10,6 +10,11 @@
 - Extend `Build-Release-x64.bat` to create `standalone-3.5.0.zip`, `runner-3.5.0.zip`, `powertoysrun-3.5.0.zip`, and `commandpalette-3.5.0.zip` under `Release\GitHub-Releases`.
 - Include the corresponding installers and required deployment scripts in the PowerToys Run, Command Palette, and Runner release archives.
 - Align all four host versions, PowerToys Run metadata, Runner installer metadata, MCP client identification, and Command Palette MSIX identity at `3.5.0` (`3.5.0.0` for MSIX).
+- Extend the existing Project Understanding index to schema v8 with static build, test, quality-command, and CI workflow topology across recognized Node, .NET, Python, Go, Rust, Maven, Gradle, CMake, Make, and CI manifest conventions.
+- Add relevance-ranked project context retrieval with related dependency/test evidence, bounded line-numbered excerpts, explicit partial-coverage reporting, and compact build/test/CI evidence.
+- Reserve a bounded project-evidence budget before conversation-history selection and expose the actual selected evidence and estimated token use in Context Manager.
+- Capture credential-free Agent execution snapshots for provider/model, generation settings, context budgets, workspace/index identity, and selected evidence metadata; persist snapshots with task checkpoints and reject execution-identity drift.
+- Document Phase 1 behavior, index migration, retrieval bounds, static-topology limitations, snapshot privacy, and remaining Windows validation in `docs/project/PHASE-1-PROJECT-INTELLIGENCE.md`.
 
 This file records product-level milestones, not every implementation patch. Detailed historical entries are retained in [the archived changelog](docs/archive/historical-changelog/CHANGELOG-DETAILED-HISTORY.md).
 

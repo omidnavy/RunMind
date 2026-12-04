@@ -781,10 +781,9 @@
       }
     }
 
-    function getContextLimitInfo() {
-      const selection = selectedModel();
+    function getContextLimitInfo(selection = selectedModel()) {
       const provider = selection?.provider || 'ollama';
-      const manual = (provider !== 'lmstudio' || settingLmStudioApiMode.value === 'native')
+      const manual = (provider !== 'lmstudio' || (selection?.lmStudioApiMode ?? settingLmStudioApiMode.value) === 'native')
         ? readBoundedNumber(settingContextLength, 256, 1048576, true) : null;
       if (manual !== null) return { limit: manual, adaptiveLimit: manual, source: 'manual request override' };
       const detected = selectedContextMetadata;
@@ -792,6 +791,22 @@
       if (detected.activeContextLength) return { limit: detected.activeContextLength, adaptiveLimit: detected.activeContextLength, source: 'active loaded context' };
       if (detected.modelMaxContextLength) return { limit: detected.modelMaxContextLength, adaptiveLimit: null, source: 'model maximum (not currently loaded)' };
       return { limit: null, adaptiveLimit: null, source: 'unknown' };
+    }
+    function getAgentProjectContextBudgetTokens(selection = selectedModel()) {
+      if (!(agentModeEnabled || mcpModeEnabled) || !(typeof agentDirectoryHandle !== 'undefined' && agentDirectoryHandle)) return 0;
+      const adaptiveLimit = getContextLimitInfo(selection).adaptiveLimit;
+      const manualHistoryBudget = readBoundedNumber(settingHistoryTokenBudget, 256, 1000000, true);
+      const budgetBasis = manualHistoryBudget !== null
+        ? Math.min(adaptiveLimit || manualHistoryBudget, manualHistoryBudget)
+        : adaptiveLimit;
+      if (!budgetBasis) return 0;
+      const outputReserve = adaptiveLimit && manualHistoryBudget === null
+        ? (readBoundedNumber(settingMaxTokens, 1, 1000000, true) ?? Math.min(4096, Math.max(512, Math.floor(adaptiveLimit * 0.2))))
+        : 0;
+      const safetyReserve = adaptiveLimit && manualHistoryBudget === null ? Math.max(256, Math.ceil(adaptiveLimit * 0.05)) : 0;
+      const inputAfterOutput = Math.max(0, budgetBasis - outputReserve - safetyReserve);
+      const budget = Math.min(1800, Math.floor(budgetBasis * 0.08), Math.floor(inputAfterOutput * 0.5));
+      return budget >= 256 ? budget : 0;
     }
     function contextCutoffIndex(sourceMessages = messages) {
       const limit = readBoundedNumber(settingHistoryTurns, 2, 200, true);
@@ -808,20 +823,22 @@
       })));
       return Math.max(0, Math.ceil(serialized.length / 4));
     }
-    function getManagedContextPlan(sourceMessages = messages) {
+    function getManagedContextPlan(sourceMessages = messages, selection = selectedModel(), options = {}) {
       const complete = sourceMessages.filter(message => !message.pending);
       const turnCutoff = contextCutoffIndex(complete);
       const summaryEnd = contextSummary ? Math.min(complete.length, contextSummaryThrough) : 0;
       const baseStart = Math.max(turnCutoff, summaryEnd);
       const candidates = complete.slice(baseStart);
       const manualTokenBudget = readBoundedNumber(settingHistoryTokenBudget, 256, 1000000, true);
-      const contextInfo = getContextLimitInfo();
+      const contextInfo = getContextLimitInfo(selection);
       const adaptiveLimit = contextInfo.adaptiveLimit;
       const outputReserve = adaptiveLimit
         ? (readBoundedNumber(settingMaxTokens, 1, 1000000, true) ?? Math.min(4096, Math.max(512, Math.floor(adaptiveLimit * 0.2))))
         : 0;
       const safetyReserve = adaptiveLimit ? Math.max(256, Math.ceil(adaptiveLimit * 0.05)) : 0;
-      const automaticTokenBudget = adaptiveLimit ? Math.max(128, adaptiveLimit - outputReserve - safetyReserve) : null;
+      const reserveValue = options.reservedTokens ?? getAgentProjectContextBudgetTokens(selection);
+      const reservedTokens = Math.max(0, Math.min(6000, Math.floor(Number(reserveValue) || 0)));
+      const automaticTokenBudget = adaptiveLimit ? Math.max(0, adaptiveLimit - outputReserve - safetyReserve - reservedTokens) : manualTokenBudget !== null ? Math.max(0, manualTokenBudget - reservedTokens) : null;
       const tokenBudget = manualTokenBudget === null ? automaticTokenBudget
         : automaticTokenBudget === null ? manualTokenBudget : Math.min(manualTokenBudget, automaticTokenBudget);
       const customSystemMessage = createCustomSystemPromptMessage();
@@ -861,9 +878,45 @@
         includedCount: recent.length,
         summarizedCount: contextSummary ? summaryEnd : 0,
         estimatedTokens: contextUsageEstimate(context),
-        tokenBudget, automaticTokenBudget,
+        tokenBudget, automaticTokenBudget, reservedTokens,
         turnCutoff
       };
+    }
+    function updateProjectContextUsage(retrieval, index = null) {
+      if (!projectContextUsage || !projectContextCoverage || !projectContextEvidenceList) return;
+      projectContextEvidenceList.replaceChildren();
+      if (!retrieval?.available) {
+        projectContextUsage.textContent = 'No ranked project evidence was included in the last Agent request.';
+        projectContextCoverage.textContent = retrieval?.message || 'No indexed project evidence available.';
+        return;
+      }
+      const selected = Array.isArray(retrieval.selectedFiles) ? retrieval.selectedFiles : [];
+      projectContextUsage.textContent = `${selected.length} project file(s) · ${(Number(retrieval.estimatedTokens) || 0).toLocaleString()} estimated evidence tokens`;
+      if (retrieval.topologyText) {
+        const topologyCard = document.createElement('div'); topologyCard.className = 'context-preview-item';
+        const topologyHeading = document.createElement('strong'); topologyHeading.textContent = `Build / test / CI topology${retrieval.topologyTruncated ? ' · partial' : ''}`;
+        const topologyDetail = document.createElement('p'); topologyDetail.textContent = String(retrieval.topologyText).slice(0, 1800);
+        topologyCard.append(topologyHeading, topologyDetail); projectContextEvidenceList.appendChild(topologyCard);
+      }
+      const coverage = retrieval.indexCoverage === 'partial-index' || index?.truncated ? 'Partial project index' : retrieval.topologyTruncated ? 'Partial project context' : 'Current indexed scope';
+      const boundedParts = [];
+      if ((Number(retrieval.omittedCandidateCount) || 0) > 0) boundedParts.push(`${Number(retrieval.omittedCandidateCount)} candidate(s) omitted`);
+      if (retrieval.topologyTruncated) boundedParts.push('topology summary truncated');
+      if (selected.some(item => item.truncated)) boundedParts.push('one or more source excerpts truncated');
+      const bounded = boundedParts.length ? ` · ${boundedParts.join('; ')}` : '';
+      projectContextCoverage.textContent = `${coverage}${bounded} · ${Number(retrieval.candidates) || 0} ranked candidate(s)`;
+      if (!selected.length) {
+        const empty = document.createElement('p'); empty.className = 'research-note'; empty.textContent = 'No source snippets matched this request. The Agent should verify through project search or direct file reads.'; projectContextEvidenceList.appendChild(empty);
+        return;
+      }
+      for (const item of selected.slice(0, 16)) {
+        const card = document.createElement('div'); card.className = 'context-preview-item';
+        const heading = document.createElement('strong'); heading.textContent = `${String(item.path || 'Project file').slice(0, 240)}${item.related ? ' · related evidence' : ''}`;
+        const detail = document.createElement('p');
+        const lines = Array.isArray(item.lineNumbers) && item.lineNumbers.length ? `Lines ${item.lineNumbers.slice(0, 12).join(', ')}${item.lineNumbers.length > 12 ? ', …' : ''}` : 'Line locations unavailable';
+        detail.textContent = `${lines} · ${String((item.reasons || []).join('; ') || 'relevance-ranked evidence').slice(0, 400)}${item.truncated ? ' · excerpt truncated' : ''}`;
+        card.append(heading, detail); projectContextEvidenceList.appendChild(card);
+      }
     }
     function updateContextManagerUI(plan = getManagedContextPlan()) {
       const contextLimitInfo = getContextLimitInfo();
@@ -920,8 +973,8 @@
       }
       if (!plan.context.length) appendPreview('Empty conversation', 'No messages will be sent until you start chatting.');
     }
-    function buildManagedContext(provider) {
-      const plan = getManagedContextPlan();
+    function buildManagedContext(provider, selection = selectedModel()) {
+      const plan = getManagedContextPlan(messages.filter(message => !message.pending), selection);
       updateContextManagerUI(plan);
       return providerMessages(provider, plan.context);
     }
@@ -1053,7 +1106,7 @@
         if (groupOn('diagnostics') && capOn('storageHealth')) addSystemTool('system_manager_storage_health','Inspect physical disk health, controller-reported reliability counters, temperatures/wear when supported, and volume capacity/health. Missing SMART data is reported as unavailable, never healthy. Read-only; no repair or surface scan.',{});
         if (groupOn('diagnostics') && capOn('securityPosture')) addSystemTool('system_manager_security_posture','Read a Windows security posture snapshot: Defender, Firewall profiles, BitLocker system volume, Secure Boot, TPM and UAC. Reports unavailable controls explicitly. This is not a compliance certification or malware scan.',{});
         if (groupOn('diagnostics') && capOn('targetedNetworkDiagnostics')) addSystemTool('system_manager_targeted_network_diagnostics','Resolve one hostname/IP, inspect Windows route selection when available, and optionally attempt a bounded TCP connection to one port. DNS/route checks are read-only; TCP probes require fresh native confirmation. Reports attempted resolved addresses; no scanning or port ranges.',{host:{type:'string',minLength:1,maxLength:253},port:{type:'integer',minimum:1,maximum:65535},timeout_seconds:{type:'integer',minimum:1,maximum:10}},['host']);
-        if (groupOn('diagnostics') && capOn('serviceInformation')) addSystemTool('system_manager_service_action','Inspect Windows services, startup mode, declared dependencies, dependent services, failure/recovery actions and trigger configuration; recursively map a bounded dependency chain with the dependencies action. Or request start/stop/restart. Queries are read-only; state changes always require native confirmation and verified final-state checks. Use exact service names, not display names.',{action:{type:'string',enum:['list','inspect','config','dependents','dependencies','start','stop','restart']},service:{type:'string',maxLength:128}},['action']);
+        if (groupOn('diagnostics') && capOn('serviceInformation')) addSystemTool('system_manager_service_action','List Windows services as structured, alphabetically ordered pages, or inspect startup mode, declared dependencies, dependent services, failure/recovery actions and trigger configuration. For action=list, use limit (1–100), offset, optional query (matches service name, display name, executable path or verified signer), and optional publisher=microsoft|non_microsoft|unknown. Follow nextOffset while hasMore=true before claiming the inventory is complete. non_microsoft includes only binaries with a valid third-party Authenticode signature; unsigned, invalid, inaccessible or unverifiable publisher evidence is unknown, not non-Microsoft. Use exact service names for inspect/config/dependents/dependencies and state changes. Start/stop/restart always require native confirmation and verified final-state checks.',{action:{type:'string',enum:['list','inspect','config','dependents','dependencies','start','stop','restart']},service:{type:'string',maxLength:128},query:{type:'string',maxLength:120},publisher:{type:'string',enum:['microsoft','non_microsoft','unknown']},limit:{type:'integer',minimum:1,maximum:100},offset:{type:'integer',minimum:0,maximum:100000}},['action']);
       }
       // Do not offer web_search when it cannot work: this prevents misleading SearXNG setup errors.
       if (getConfiguredSearchEndpoint()) tools.push(
@@ -1101,15 +1154,15 @@
         { type: 'function', function: { name: 'project_overview', description: 'Create a bounded overview of files and folders in the selected project workspace. Skips common dependency, build, cache, and backup directories; scans at most 2,500 files, 10,000 directory entries, and the configured result limit; reports truncation.', parameters: { type: 'object', properties: { max_depth: { type: 'integer' }, max_results: { type: 'integer' } }, additionalProperties: false } } },
         { type: 'function', function: { name: 'project_index', description: 'Build or incrementally refresh the persistent local project index. Reads bounded text source and manifest files only; excludes secrets, binaries, dependencies, generated output, and common caches. Stores the index locally in this workspace context; indexing is explicit and reports scan limits.', parameters: { type: 'object', properties: { force: { type: 'boolean' } }, additionalProperties: false } } },
         { type: 'function', function: { name: 'project_search', description: 'Search the persistent project index for paths, source text, imports, and supported language symbols. Build or refresh the index first when missing or stale.', parameters: { type: 'object', properties: { query: { type: 'string' }, kind: { type: 'string', enum: ['all','content','symbols'] }, limit: { type: 'integer' } }, required: ['query'], additionalProperties: false } } },
-        { type: 'function', function: { name: 'project_index_overview', description: 'Summarize the persistent project index: files, languages, frameworks, dependency manifests, detected package managers/lockfiles, and heuristic local import relationships.', parameters: { type: 'object', properties: {}, additionalProperties: false } } },
-        { type: 'function', function: { name: 'project_understanding', description: 'Build an evidence-based architecture map from the persistent index: module boundaries, package/HTML entry-point candidates, import direction, high-coupling modules, cycles, unresolved imports and parser coverage. Language-aware analysis is limited to JavaScript, TypeScript, JSX/TSX, HTML and CSS.', parameters: { type: 'object', properties: {}, additionalProperties: false } } },
+        { type: 'function', function: { name: 'project_index_overview', description: 'Summarize the persistent project index: files, languages, frameworks, dependency manifests, detected package managers/lockfiles, local import relationships, and statically discovered build/test/quality targets plus CI workflow topology. Commands and workflow links are inferred from declarations; none are executed.', parameters: { type: 'object', properties: {}, additionalProperties: false } } },
+        { type: 'function', function: { name: 'project_understanding', description: 'Build an evidence-based architecture map from the persistent index: module boundaries, package/HTML entry-point candidates, import direction, high-coupling modules, cycles, unresolved imports, parser coverage, and build/test/CI topology from indexed project manifests and workflow files. Build/test commands are static suggestions, not execution results. Language-aware analysis is limited to JavaScript, TypeScript, JSX/TSX, HTML and CSS.', parameters: { type: 'object', properties: {}, additionalProperties: false } } },
         { type: 'function', function: { name: 'project_diagnostics', description: 'Run static Project Diagnostics for malformed manifests, package-manager/lockfile conflicts, declared scripts, tooling configuration, JavaScript/TypeScript test discovery, parser errors, unresolved imports, cycles and partial indexing. Does not probe installed tools or execute builds/tests/audits.', parameters: { type: 'object', properties: {}, additionalProperties: false } } },
         { type: 'function', function: { name: 'project_mission_control', description: 'Generate a structured Project Mission Control report with prioritized actions, index freshness/completeness, architecture coverage and hotspots, detailed static diagnostics, release criteria, explicit unverified gates and optional JS/TS test impact for supplied workspace-relative changed_paths. An index older than five minutes is incrementally refreshed when possible. Does not infer Git changes or execute commands.', parameters: { type: 'object', properties: { changed_paths: { type: 'array', items: { type: 'string' }, maxItems: 100 } }, additionalProperties: false } } },
         { type: 'function', function: { name: 'project_test_impact', description: 'Analyze which indexed JavaScript/TypeScript tests may be affected by one or more workspace-relative changed_paths using reverse import dependencies and explicitly labeled filename heuristics. Analysis only; never runs tests.', parameters: { type: 'object', properties: { changed_paths: { type: 'array', items: { type: 'string' }, minItems: 1, maxItems: 100 } }, required: ['changed_paths'], additionalProperties: false } } },
         { type: 'function', function: { name: 'project_change_impact', description: 'Perform Change Impact Explorer v2. With no changed_paths, automatically inspects the selected Git working tree (staged, unstaged, renamed/deleted and untracked paths) after fresh Git-read approval. Optionally compare a local base_ref against HEAD plus current working-tree changes. With explicit changed_paths, analyzes only those workspace-relative paths. Uses AST declaration ranges and TypeScript checker references to infer changed symbols from unified diff hunks, reverse import dependencies, package/HTML entry points, HTML/CSS/SVG/JS asset references, deleted-module import candidates, dynamic dependency signals, test candidates and optional Istanbul/LCOV changed-line coverage. Reports blast radius, evidence-based risk exposure, confidence/completeness and limitations. Static analysis never claims to prove dynamic runtime dependencies; it does not modify files or execute tests.', parameters: { type: 'object', properties: { source: { type: 'string', enum: ['explicit','git-working-tree','git-branch'] }, changed_paths: { type: 'array', items: { type: 'string' }, maxItems: 1000 }, changed_symbols: { type: 'array', maxItems: 100, items: { type: 'object', properties: { path: { type: 'string' }, name: { type: 'string' } }, required: ['path','name'], additionalProperties: false } }, base_ref: { type: 'string', maxLength: 160, description: 'Optional existing local Git branch/tag/ref used for a three-dot comparison against HEAD. No fetch is performed.' }, max_results: { type: 'integer', minimum: 1, maximum: 500 } }, additionalProperties: false } } },
         { type: 'function', function: { name: 'project_release_readiness', description: 'Assess static release readiness from version metadata, changelog/README, CI configuration, test discovery, package-manager consistency, build/test scripts and diagnostics. Does not inspect Git status or run builds/tests/audits/publishing.', parameters: { type: 'object', properties: {}, additionalProperties: false } } },
         { type: 'function', function: { name: 'project_development_review', description: 'Create a Git-aware development review from the selected repository: staged and unstaged diffs, untracked paths, conflicts, whitespace findings, architecture/import impact, affected tests and asset consumers. Requires the current canonical workspace to be selected as the Git repository. Read-only; does not modify files or run tests.', parameters: { type: 'object', properties: { max_diff_chars: { type: 'integer', minimum: 1000, maximum: 100000 } }, additionalProperties: false } } },
-        { type: 'function', function: { name: 'project_build_test_intelligence', description: 'Analyze package scripts, test files, required JS/TS tooling, configured CI files and locally recorded approved build/test outcomes. Detect repeated failures and flaky commands from actual recorded runs. Optionally compare explicitly supplied CI results; never invent remote CI status.', parameters: { type: 'object', properties: { ci_results: { type: 'array', maxItems: 100, items: { type: 'object', properties: { suite: { type: 'string', maxLength: 120 }, script: { type: 'string', maxLength: 120 }, status: { type: 'string', maxLength: 40 }, run_id: { type: 'string', maxLength: 120 }, completed_at: { type: 'string', maxLength: 40 } }, additionalProperties: false } } }, additionalProperties: false } } },
+        { type: 'function', function: { name: 'project_build_test_intelligence', description: 'Analyze package scripts, statically discovered cross-ecosystem build/test/quality targets, CI workflow jobs and heuristic workflow-to-target relationships, test files, required JS/TS tooling and locally recorded approved build/test outcomes. Detect repeated failures and flaky commands from actual recorded runs. Optionally compare explicitly supplied CI results; never invent remote CI status.', parameters: { type: 'object', properties: { ci_results: { type: 'array', maxItems: 100, items: { type: 'object', properties: { suite: { type: 'string', maxLength: 120 }, script: { type: 'string', maxLength: 120 }, status: { type: 'string', maxLength: 40 }, run_id: { type: 'string', maxLength: 120 }, completed_at: { type: 'string', maxLength: 40 } }, additionalProperties: false } } }, additionalProperties: false } } },
         { type: 'function', function: { name: 'project_dependency_health', description: 'Inspect JavaScript package manifests and lockfiles for dependency inconsistencies. The audit action checks known vulnerabilities and outdated packages against configured package-manager advisory and registry sources; it always requires fresh approval and does not install or update packages.', parameters: { type: 'object', properties: { action: { type: 'string', enum: ['inspect','audit'] }, timeout_seconds: { type: 'integer', minimum: 15, maximum: 180 } }, additionalProperties: false } } },
         { type: 'function', function: { name: 'project_environment_check', description: 'Run an approved, fixed read-only Windows environment probe for Node.js, npm, pnpm, Yarn, Bun and Git versions, then compare observations with the project declarations. No installation, updates or repairs.', parameters: { type: 'object', properties: { timeout_seconds: { type: 'integer', minimum: 5, maximum: 60 } }, additionalProperties: false } } },
         { type: 'function', function: { name: 'project_run_script', description: 'Run one exact script declared in a selected package.json using its detected package manager. Shows the exact package/script/working directory/timeout and requires fresh approval. Records a redacted local result summary for repeat-failure and flakiness analysis; build/test scripts execute project code and may have side effects.', parameters: { type: 'object', properties: { package_path: { type: 'string', maxLength: 500, description: 'Workspace-relative directory containing package.json; empty selects the root.' }, script: { type: 'string', maxLength: 100 }, timeout_seconds: { type: 'integer', minimum: 1, maximum: 900 } }, required: ['script'], additionalProperties: false } } },

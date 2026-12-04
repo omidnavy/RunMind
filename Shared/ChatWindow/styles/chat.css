@@ -272,6 +272,7 @@
     .context-stat { padding: 8px; border: 1px solid var(--color-border); border-radius: var(--radius-sm); background: var(--color-surface); min-width: 0; }
     .context-stat strong { display: block; font-size: 16px; line-height: 1.2; }
     .context-stat span { display: block; margin-top: 3px; color: var(--color-muted); font-size: 10px; }
+    .context-summary-section[aria-label] { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--color-border); }
     .context-manager-panel .setting-grid { margin-top: 10px; }
     .context-manager-panel .setting-field input { font-variant-numeric: tabular-nums; }
     .context-summary-section { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--color-border); }

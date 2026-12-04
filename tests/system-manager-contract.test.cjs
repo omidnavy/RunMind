@@ -188,7 +188,7 @@ test('TypeScript compiler API is bundled offline and loaded before project index
   assert.doesNotMatch(read('Shared/ChatWindow.html'), /vendor\/typescript\/typescript\.js/);
   assert.match(read('Shared/ChatWindow/scripts/agent/project-index.js'), /script\.src = 'ChatWindow\/vendor\/typescript\/typescript\.js'/);
   assert.match(read('Shared/ChatWindow/scripts/agent/project-index.js'), /typescript-compiler-api/);
-  assert.match(read('Shared/ChatWindow/scripts/agent/project-index.js'), /PROJECT_INDEX_PREFIX = 'runmind\.project-index\.v7\.'/);
+  assert.match(read('Shared/ChatWindow/scripts/agent/project-index.js'), /PROJECT_INDEX_PREFIX = 'runmind\.project-index\.v8\.0\.'/);
 });
 
 test('public API rename is preview-first and applies through the approved multi-file editor', () => {
@@ -236,4 +236,31 @@ test('PowerShell keeps native stderr warnings from becoming terminating errors',
   const bridge = fs.readFileSync(path.join(root, 'Shared/AgentHostBridge.cs'), 'utf8');
   assert.match(bridge, /\$PSNativeCommandUseErrorActionPreference = \$false/);
   assert.match(bridge, /script = script\.TrimStart\('\\uFEFF'\)/);
+});
+
+
+test('complete service inventory is structured, filtered by verified publisher and paginated', () => {
+  assert.match(providers, /publisher:\{type:'string',enum:\['microsoft','non_microsoft','unknown'\]\}/);
+  assert.match(providers, /limit:\{type:'integer',minimum:1,maximum:100\}/);
+  assert.match(providers, /offset:\{type:'integer',minimum:0,maximum:100000\}/);
+  assert.match(tools, /publisher: String\(args\.publisher \|\| ''\)/);
+  assert.match(tools, /limit: args\.limit/);
+  assert.match(tools, /offset: args\.offset/);
+  const serviceAction = native.slice(native.indexOf('private async Task<object> SystemManagerServiceActionAsync'), native.indexOf('private static bool SupportsNewWindowBehavior'));
+  assert.match(serviceAction, /Get-CimInstance -ClassName Win32_Service/);
+  assert.match(serviceAction, /Get-AuthenticodeSignature/);
+  assert.match(serviceAction, /publisher = 'microsoft'/);
+  assert.match(serviceAction, /publisher = 'non_microsoft'/);
+  assert.match(serviceAction, /publisher = 'unknown'/);
+  assert.match(serviceAction, /totalCount = \$matching\.Count/);
+  assert.match(serviceAction, /Select-Object -Skip \(\[int\]\$request\.offset\) -First \(\[int\]\$request\.limit\)/);
+  assert.match(serviceAction, /publisherCounts =/);
+  assert.match(serviceAction, /hasMore/);
+  assert.match(serviceAction, /nextOffset/);
+  assert.match(serviceAction, /SystemRoot/);
+  assert.match(native, /output exceeded the 512 KB safety boundary/);
+  assert.doesNotMatch(serviceAction, /Take\(250\)|services\.Count >= 250/);
+  const runtime = read('Shared/ChatWindow/scripts/agent/runtime.js');
+  assert.match(runtime, /offset=nextOffset until hasMore=false/i);
+  assert.match(runtime, /publisher=non_microsoft/);
 });

@@ -1,4 +1,4 @@
-﻿#nullable enable
+#nullable enable
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -1530,6 +1530,13 @@ public sealed partial class AgentHostBridge
         finally { visited.Remove(service); }
     }
 
+    private static int ReadBoundedInteger(JsonElement args, string name, int fallback, int minimum, int maximum)
+    {
+        if (args.ValueKind == JsonValueKind.Object && args.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out var parsed))
+            return Math.Clamp(parsed, minimum, maximum);
+        return fallback;
+    }
+
     private async Task<object> SystemManagerServiceActionAsync(JsonElement args, CancellationToken cancellationToken)
     {
         RequireSystemCapability("diagnostics", "serviceInformation");
@@ -1542,8 +1549,127 @@ public sealed partial class AgentHostBridge
 
         if (action == "list")
         {
-            var result = await RunServiceControlAsync(new[] { "query", "state=", "all" }, cancellationToken).ConfigureAwait(false);
-            return new { success = result.exitCode == 0, accepted = result.exitCode == 0, action, completed = true, verified = result.exitCode == 0, exitCode = result.exitCode, output = result.output, error = result.error, message = result.exitCode == 0 ? "Service enumeration completed." : "Service enumeration failed." };
+            cancellationToken.ThrowIfCancellationRequested();
+            var query = ReadString(args, "query", 120).Trim();
+            var publisher = ReadString(args, "publisher", 24).Trim().ToLowerInvariant();
+            if (publisher is not ("" or "microsoft" or "non_microsoft" or "unknown"))
+                throw new InvalidDataException("Publisher filter must be microsoft, non_microsoft, or unknown.");
+            var limit = ReadBoundedInteger(args, "limit", 50, 1, 100);
+            var offset = ReadBoundedInteger(args, "offset", 0, 0, 100000);
+
+            const string inventoryScript = """
+$services = @(Get-CimInstance -ClassName Win32_Service | Select-Object Name, DisplayName, State, StartMode, ProcessId, StartName, PathName)
+$signatureCache = @{}
+$rows = @(
+  foreach ($service in $services) {
+    $imagePath = [Environment]::ExpandEnvironmentVariables([string]$service.PathName)
+    if ($imagePath -match '(?i)^\\SystemRoot\\') { $imagePath = [regex]::Replace($imagePath, '(?i)^\\SystemRoot\\', ($env:SystemRoot + '\')) }
+    $executablePath = $null
+    if ($imagePath -match '^\s*"([^"]+)"') { $executablePath = $Matches[1] }
+    elseif ($imagePath -match '^\s*(.+?\.exe)(?:\s|$)') { $executablePath = $Matches[1].Trim() }
+    if ($executablePath -and [IO.Path]::GetFileName($executablePath) -ieq 'svchost.exe') {
+      $serviceDll = $null
+      try { $serviceDll = (Get-ItemProperty -LiteralPath ("HKLM:\SYSTEM\CurrentControlSet\Services\" + [string]$service.Name + '\Parameters') -Name ServiceDll -ErrorAction Stop).ServiceDll } catch { }
+      if (-not [string]::IsNullOrWhiteSpace([string]$serviceDll)) {
+        $executablePath = [Environment]::ExpandEnvironmentVariables([string]$serviceDll)
+        if ($executablePath -match '(?i)^\\SystemRoot\\') { $executablePath = [regex]::Replace($executablePath, '(?i)^\\SystemRoot\\', ($env:SystemRoot + '\')) }
+      } else { $executablePath = $null }
+    }
+    $publisherClass = 'unknown'; $signatureStatus = 'Unavailable'; $signerSubject = ''
+    if (-not [string]::IsNullOrWhiteSpace([string]$executablePath)) {
+      if (-not $signatureCache.ContainsKey($executablePath)) {
+        $entry = @{ publisher = 'unknown'; signatureStatus = 'Unavailable'; signerSubject = '' }
+        if (Test-Path -LiteralPath $executablePath -PathType Leaf) {
+          try {
+            $signature = Get-AuthenticodeSignature -LiteralPath $executablePath -ErrorAction Stop
+            $entry.signatureStatus = [string]$signature.Status
+            if ($signature.SignerCertificate) { $entry.signerSubject = [string]$signature.SignerCertificate.Subject }
+            if ($signature.Status -eq 'Valid' -and $entry.signerSubject -match '(?i)(?:^|,\s*)O=Microsoft Corporation(?:,|$)') { $entry.publisher = 'microsoft' }
+            elseif ($signature.Status -eq 'Valid' -and -not [string]::IsNullOrWhiteSpace($entry.signerSubject)) { $entry.publisher = 'non_microsoft' }
+          } catch { $entry.signatureStatus = 'Unavailable' }
+        } else { $entry.signatureStatus = 'FileNotFound' }
+        $signatureCache[$executablePath] = $entry
+      }
+      $cached = $signatureCache[$executablePath]
+      $publisherClass = [string]$cached.publisher; $signatureStatus = [string]$cached.signatureStatus; $signerSubject = [string]$cached.signerSubject
+    }
+    [PSCustomObject]@{
+      name = [string]$service.Name
+      displayName = [string]$service.DisplayName
+      state = [string]$service.State
+      startType = [string]$service.StartMode
+      processId = [int]$service.ProcessId
+      account = [string]$service.StartName
+      executablePath = [string]$executablePath
+      publisher = $publisherClass
+      signatureStatus = $signatureStatus
+      signerSubject = $signerSubject
+    }
+  }
+)
+$microsoftCount = @($rows | Where-Object { $_.publisher -eq 'microsoft' }).Count
+$nonMicrosoftCount = @($rows | Where-Object { $_.publisher -eq 'non_microsoft' }).Count
+$unknownCount = @($rows | Where-Object { $_.publisher -eq 'unknown' }).Count
+$matching = @($rows | Where-Object {
+  ([string]::IsNullOrWhiteSpace([string]$request.publisher) -or $_.publisher -eq [string]$request.publisher) -and (
+    [string]::IsNullOrWhiteSpace([string]$request.query) -or
+    ([string]$_.name).IndexOf([string]$request.query, [StringComparison]::OrdinalIgnoreCase) -ge 0 -or
+    ([string]$_.displayName).IndexOf([string]$request.query, [StringComparison]::OrdinalIgnoreCase) -ge 0 -or
+    ([string]$_.executablePath).IndexOf([string]$request.query, [StringComparison]::OrdinalIgnoreCase) -ge 0 -or
+    ([string]$_.signerSubject).IndexOf([string]$request.query, [StringComparison]::OrdinalIgnoreCase) -ge 0
+  )
+} | Sort-Object -Property displayName,name)
+$page = @($matching | Select-Object -Skip ([int]$request.offset) -First ([int]$request.limit))
+$nextOffset = [int]$request.offset + $page.Count
+$hasMore = $nextOffset -lt $matching.Count
+$result = [PSCustomObject]@{
+  services = $page
+  count = $page.Count
+  totalCount = $matching.Count
+  sourceCount = $rows.Count
+  offset = [int]$request.offset
+  limit = [int]$request.limit
+  hasMore = $hasMore
+  nextOffset = if ($hasMore) { $nextOffset } else { $null }
+  query = [string]$request.query
+  publisher = if ([string]::IsNullOrWhiteSpace([string]$request.publisher)) { 'all' } else { [string]$request.publisher }
+  publisherCounts = @{ microsoft = $microsoftCount; nonMicrosoft = $nonMicrosoftCount; unknown = $unknownCount }
+  sourceTruncated = $false
+}
+ConvertTo-Json -InputObject $result -Depth 5 -Compress
+""";
+            var inventory = RunPowerShellJson(inventoryScript, new { query, publisher, limit, offset }, 60000);
+            if (inventory.ValueKind != JsonValueKind.Object || !inventory.TryGetProperty("services", out var services) || services.ValueKind != JsonValueKind.Array)
+                throw new InvalidDataException("Windows returned an invalid paginated service inventory; no partial inventory was reported.");
+            if (!inventory.TryGetProperty("publisherCounts", out var publisherCounts) || publisherCounts.ValueKind != JsonValueKind.Object)
+                throw new InvalidDataException("Windows returned incomplete service publisher counts; no partial inventory was reported.");
+            var count = services.GetArrayLength();
+            if (count > limit
+                || !inventory.TryGetProperty("totalCount", out var totalCountValue) || !totalCountValue.TryGetInt32(out var totalCount) || totalCount < count
+                || !inventory.TryGetProperty("sourceCount", out var sourceCountValue) || !sourceCountValue.TryGetInt32(out var sourceCount) || sourceCount < totalCount
+                || !inventory.TryGetProperty("hasMore", out var hasMoreValue) || hasMoreValue.ValueKind is not (JsonValueKind.True or JsonValueKind.False)
+                || inventory.TryGetProperty("sourceTruncated", out var sourceTruncatedValue) && sourceTruncatedValue.ValueKind == JsonValueKind.True)
+                throw new InvalidDataException("Windows returned inconsistent service inventory counts or truncation metadata; no partial inventory was reported.");
+            var hasMore = hasMoreValue.ValueKind == JsonValueKind.True;
+            int? nextOffset = null;
+            if (hasMore)
+            {
+                if (!inventory.TryGetProperty("nextOffset", out var nextOffsetValue) || !nextOffsetValue.TryGetInt32(out var parsedOffset) || parsedOffset != offset + count)
+                    throw new InvalidDataException("Windows returned an invalid service pagination cursor; no partial inventory was reported.");
+                nextOffset = parsedOffset;
+            }
+            else if (inventory.TryGetProperty("nextOffset", out var finalOffsetValue) && finalOffsetValue.ValueKind != JsonValueKind.Null)
+                throw new InvalidDataException("Windows returned an unexpected continuation cursor on the final service page.");
+            return new
+            {
+                success = true, accepted = true, action, completed = true, verified = true,
+                services = services.Clone(), count, totalCount, sourceCount,
+                offset, limit, hasMore, nextOffset,
+                query, publisher = publisher.Length == 0 ? "all" : publisher,
+                publisherCounts = publisherCounts.Clone(), sourceTruncated = false,
+                publisherNote = "microsoft and non_microsoft classifications require a valid Authenticode signature. Unsigned, invalid, missing, inaccessible, or unverifiable binaries are classified as unknown. svchost-hosted services use their registered ServiceDll when readable; otherwise publisher remains unknown.",
+                message = $"Returned {count} service(s) from {totalCount} matching service(s)."
+            };
         }
         if (action == "dependencies")
         {
@@ -2696,6 +2822,8 @@ try {
         var encodedCommand = Convert.ToBase64String(Encoding.Unicode.GetBytes(source));
         var result = RunFixedDiagnosticCommand(powershell, new[] { "-NoLogo", "-NoProfile", "-NonInteractive", "-EncodedCommand", encodedCommand }, timeoutMilliseconds);
         if (result.ExitCode == -2) throw new TimeoutException("The Windows diagnostic command exceeded its bounded execution time.");
+        if (result.Output.Contains("[output truncated at 512 KB]", StringComparison.Ordinal))
+            throw new InvalidDataException("Windows diagnostic output exceeded the 512 KB safety boundary. The result was discarded rather than parsed as a partial inventory; narrow the query or use a smaller result page.");
         if (result.ExitCode != 0) throw new InvalidOperationException(Limit(string.IsNullOrWhiteSpace(result.Output) ? "Windows PowerShell diagnostic failed." : result.Output, 1600));
         if (string.IsNullOrWhiteSpace(result.Output)) throw new InvalidDataException("Windows PowerShell returned no diagnostic JSON.");
         using var document = JsonDocument.Parse(result.Output);

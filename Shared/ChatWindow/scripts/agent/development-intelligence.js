@@ -280,6 +280,7 @@ function projectDevelopmentBuildTestAnalysis(index, memory, ciResults = []) {
     packages: packages.map(item => ({ path: item.path, name: String(item.data.name || '').slice(0, 120), packageManager: item.data.packageManager || null, engines: item.data.engines || {}, scripts: Object.keys(item.data.scripts || {}) })),
     scripts: scripts.slice(0, 200),
     scriptSummary: { total: scripts.length, test: scripts.filter(item => item.category === 'test').length, build: scripts.filter(item => item.category === 'build').length, quality: scripts.filter(item => item.category === 'quality').length },
+    topology: index?.buildTopology ? { ecosystems: index.buildTopology.ecosystems || [], counts: index.buildTopology.counts || {}, buildTargets: (index.buildTopology.buildTargets || []).slice(0, 80), testTargets: (index.buildTopology.testTargets || []).slice(0, 80), qualityTargets: (index.buildTopology.qualityTargets || []).slice(0, 80), workflows: (index.buildTopology.workflows || []).slice(0, 50), relationships: (index.buildTopology.relationships || []).slice(0, 150), truncated: !!index.buildTopology.truncated, executionPerformed: false, note: index.buildTopology.note || '' } : { available: false, message: 'Refresh the Project Understanding index to build static build/test/CI topology.' },
     testFiles,
     toolingSignals,
     ci: { configured: ciFiles, providerCount: new Set(ciFiles.map(item => item.provider)).size, comparisons },
@@ -337,7 +338,7 @@ function projectDevelopmentPersistCheckpoints(checkpoints, operations = []) {
   const current = Array.isArray(checkpoints) ? checkpoints.slice(-PROJECT_DEVELOPMENT_MEMORY_LIMITS.checkpoints) : [];
   const rows = current.map(item => ({ id: String(item.id || '').slice(0, 80), task: projectDevelopmentRedact(item.task || '', 1800), status: String(item.status || 'unknown').slice(0, 40), stage: String(item.stage || '').slice(0, 80),
     summary: projectDevelopmentRedact(item.summary || '', 600), plan: (Array.isArray(item.plan) ? item.plan : []).slice(0, 40).map(step => ({ step: projectDevelopmentRedact(step.step || '', 300), status: String(step.status || 'pending').slice(0, 30) })),
-    operationIds: (Array.isArray(item.operationIds) ? item.operationIds : []).slice(-60), resumedFrom: String(item.resumedFrom || '').slice(0, 80), createdAt: item.createdAt || '', updatedAt: item.updatedAt || '',
+    operationIds: (Array.isArray(item.operationIds) ? item.operationIds : []).slice(-60), resumedFrom: String(item.resumedFrom || '').slice(0, 80), executionSnapshot: typeof RunMindP4 !== 'undefined' ? RunMindP4.normalizeExecutionSnapshot(item.executionSnapshot) : null, createdAt: item.createdAt || '', updatedAt: item.updatedAt || '',
     operations: (Array.isArray(operations) ? operations : []).filter(operation => operation.checkpointId === item.id).slice(-60).map(operation => ({ id: String(operation.id || '').slice(0, 80), name: String(operation.name || '').slice(0, 100), status: String(operation.status || '').slice(0, 40), error: projectDevelopmentRedact(operation.error || '', 350), resultPreview: projectDevelopmentRedact(operation.resultPreview || '', 350), startedAt: operation.startedAt || '', finishedAt: operation.finishedAt || '' })) }));
   const map = new Map((memory.checkpoints || []).map(item => [item.id, item]));
   for (const item of rows) map.set(item.id, item);
@@ -354,7 +355,7 @@ function projectDevelopmentRestoreCheckpoints(target, currentWorkspaceId) {
   for (const item of memory.checkpoints || []) {
     if (!['interrupted', 'needs_recovery'].includes(item.status) || !item.id || ids.has(item.id)) continue;
     const copy = { ...item, workspaceId: String(currentWorkspaceId || ''), operationIds: Array.isArray(item.operationIds) ? item.operationIds : [], recoveryOperations: Array.isArray(item.operations) ? item.operations : [],
-      plan: Array.isArray(item.plan) ? item.plan : [], resumedFrom: item.resumedFrom || '', provider: '', model: '', completedAt: '' };
+      plan: Array.isArray(item.plan) ? item.plan : [], resumedFrom: item.resumedFrom || '', executionSnapshot: typeof RunMindP4 !== 'undefined' ? RunMindP4.normalizeExecutionSnapshot(item.executionSnapshot) : null, provider: '', model: '', completedAt: '' };
     target.push(copy); ids.add(copy.id); restored++;
   }
   return { restored, available: true };

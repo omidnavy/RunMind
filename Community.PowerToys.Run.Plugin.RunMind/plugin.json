@@ -6,7 +6,7 @@
 	"Author": "Omid Navy",
 	"Version": "3.5.0",
 	"Language": "csharp",
-	"Website": "https://omid.navy",
+	"Website": "https://omid.navy/runmind",
 	"ExecuteFileName": "Community.PowerToys.Run.Plugin.RunMind.dll",
 	"IcoPathDark": "Images\\256x256.png",
 	"IcoPathLight": "Images\\256x256.png",

@@ -21,6 +21,7 @@ function createImpactContext() {
   const context = vm.createContext({ acorn, ts, console, AbortController, DOMException, setInterval, clearInterval });
   context.globalThis = context;
   const names = [
+    ['projectIndexBuildTopology', 'function projectIndexBuildTopology(', '\n    function projectIndexLocalImportGraph'],
     ['projectIndexResolveLocalAsset', 'function projectIndexResolveLocalAsset(', '\n    function projectIndexBuildUnderstanding'],
     ['projectIndexPackageData', 'function projectIndexPackageData(', '\n    function projectIndexResolveLocalAsset'],
     ['projectIndexBuildUnderstanding', 'function projectIndexBuildUnderstanding(', '\n    function projectIndexBuildDiagnostics'],

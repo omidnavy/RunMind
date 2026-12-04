@@ -56,6 +56,7 @@
       if (patch.stage != null) item.stage = RunMindP4.redactText(patch.stage, 100);
       if (patch.summary != null) item.summary = RunMindP4.redactText(patch.summary, 1400);
       if (patch.plan) item.plan = RunMindP4.normalizeCheckpoint({ ...item, plan: patch.plan }).plan;
+      if (patch.executionSnapshot) item.executionSnapshot = RunMindP4.normalizeExecutionSnapshot(patch.executionSnapshot);
       if (patch.operationIds) item.operationIds = [...new Set([...item.operationIds, ...patch.operationIds])].slice(-60);
       if (patch.status) item.status = patch.status;
       item.updatedAt = new Date().toISOString();
@@ -84,7 +85,7 @@
         const heading = document.createElement('div'); heading.className = 'workflow-op-top';
         const title = document.createElement('strong'); title.textContent = item.task.slice(0, 160) || 'Agent task';
         const status = document.createElement('span'); status.className = 'workflow-op-state'; status.textContent = item.status; heading.append(title, status);
-        const meta = document.createElement('div'); meta.className = 'workflow-op-meta'; meta.textContent = `${item.stage} · updated ${item.updatedAt || item.createdAt}`;
+        const meta = document.createElement('div'); meta.className = 'workflow-op-meta'; const snapshot = item.executionSnapshot; meta.textContent = `${item.stage}${snapshot ? ` · ${snapshot.provider}/${snapshot.model}${snapshot.project?.indexVersion ? ` · index v${snapshot.project.indexVersion}` : ''}${snapshot.project?.retrieval?.estimatedTokens ? ` · ${snapshot.project.retrieval.estimatedTokens} context tokens` : ''}` : ''} · updated ${item.updatedAt || item.createdAt}`;
         const summary = document.createElement('p'); summary.className = 'research-note'; summary.textContent = item.summary || 'No progress summary recorded.';
         const actions = document.createElement('div'); actions.className = 'workflow-checkpoint-actions';
         if (['interrupted','needs_recovery'].includes(item.status)) { const resume = document.createElement('button'); resume.type = 'button'; resume.className = 'button'; resume.textContent = 'Review & resume'; resume.dataset.checkpointResume = item.id; actions.appendChild(resume); }
@@ -654,7 +655,7 @@
             }
           });
           for (const output of childResults) {
-            const summary = RunMindP4.summarizeToolResultForContext(output.call.name, output?.result ?? { error: output?.error?.message || 'No result' }, 6500);
+            const summary = RunMindP4.summarizeToolResultForContext(output.call.name, output?.result ?? { error: output?.error?.message || 'No result' }, 24000);
             childConversation.push(taskContext.selection.provider === 'ollama'
               ? { role: 'tool', name: output.call.name, content: summary }
               : { role: 'tool', tool_call_id: output.call.id, content: summary });

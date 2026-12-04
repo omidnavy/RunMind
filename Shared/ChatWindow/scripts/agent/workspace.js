@@ -124,7 +124,7 @@
       if (file.size > maxBytes) throw new Error(`File exceeds the ${maxBytes.toLocaleString()} byte read limit.`);
       return { file, handle, source: 'workspace' };
     }
-    async function buildAgentProjectContext(signal, userRequest = '') {
+    async function buildAgentProjectContext(signal, userRequest = '', selection = null) {
       const result = { workspace: '', instructions: [], skills: [], loadedSkills: [], index: null, limitations: [] };
       if (!agentDirectoryHandle) return result;
       const candidates = ['AGENTS.md', '.agents/AGENTS.md', '.github/copilot-instructions.md', 'package.json'];
@@ -153,13 +153,24 @@
           if (index) {
             const languages = Object.entries(index.stats?.languages || {}).slice(0, 12).map(([name,count]) => `${name}:${count}`);
             const understanding = typeof projectIndexBuildUnderstanding === 'function' ? projectIndexBuildUnderstanding(index) : null;
+            const contextInfo = typeof getContextLimitInfo === 'function' ? getContextLimitInfo(selection || undefined) : null;
+            const retrievalBudget = typeof getAgentProjectContextBudgetTokens === 'function'
+              ? getAgentProjectContextBudgetTokens(selection || undefined)
+              : 0;
+            const retrievedContext = typeof projectIndexRetrieveContext === 'function' && retrievalBudget >= 256
+              ? projectIndexRetrieveContext(index, userRequest, { maxFiles: 8, maxTokens: retrievalBudget, includeNeighbors: true })
+              : { available: false, message: retrievalBudget < 256 ? 'Ranked project evidence was not injected because no safe input budget is available. Configure a model context length or a manual history-token budget with enough remaining capacity to enable bounded project evidence.' : 'Ranked project context retrieval is unavailable in this build.' };
+            const topology = understanding?.buildTopology || index.buildTopology || null;
             result.index = {
-              root: String(index.rootName || '').slice(0, 120), updatedAt: String(index.updatedAt || ''),
+              root: String(index.rootName || '').slice(0, 120), version: Number(index.version) || null, updatedAt: String(index.updatedAt || ''),
               files: Number(index.stats?.files) || 0, scanned: Number(index.stats?.scanned) || 0,
               skipped: Number(index.stats?.skipped) || 0, truncated: !!index.stats?.truncated,
               languages, entryPoints: (understanding?.entryPoints || []).slice(0, 8).map(item => item.path),
-              modules: (understanding?.modules || []).slice(0, 12).map(item => ({ directory: item.directory, files: item.files }))
+              modules: (understanding?.modules || []).slice(0, 12).map(item => ({ directory: item.directory, files: item.files })),
+              buildTopology: topology ? { ecosystems: topology.ecosystems || [], counts: topology.counts || {}, truncated: !!topology.truncated, executionPerformed: false } : null,
+              retrieval: retrievedContext.available ? { strategy: retrievedContext.strategy, candidates: retrievedContext.candidates, selectedFiles: retrievedContext.selectedFiles?.map(item => item.path) || [], estimatedTokens: retrievedContext.estimatedTokens, budgetTokens: retrievedContext.budgetTokens, truncated: !!retrievedContext.truncated, indexCoverage: retrievedContext.indexCoverage } : null
             };
+            result.retrievedContext = retrievedContext;
           }
         }
       } catch (error) { result.limitations.push(`Project index context unavailable: ${RunMindP4.redactText(error?.message || error, 200)}`); }

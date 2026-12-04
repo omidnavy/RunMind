@@ -329,7 +329,7 @@ internal sealed partial class InlineModelSettingsPage : ContentPage
                 new { type = "TextBlock", text = "About RunMind", weight = "Bolder", spacing = "Large" },
                 new { type = "TextBlock", text = "RunMind brings your local AI models into Microsoft PowerToys Command Palette. Created by Omid Navy.", wrap = true },
                 new { type = "TextBlock", text = "Default direct alias: RunMind → Open chat with empty context. The installer configures this when Command Palette is closed.", isSubtle = true, wrap = true },
-                new { type = "TextBlock", text = "Website: https://omid.navy", isSubtle = true, wrap = true },
+                new { type = "TextBlock", text = "Website: https://omid.navy/runmind", isSubtle = true, wrap = true },
             };
 
             var actions = new object[]

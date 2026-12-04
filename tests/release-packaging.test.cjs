@@ -84,3 +84,23 @@ test('Runner release installs a private Standalone companion without replacing a
   assert.match(locator, /AppContext\.BaseDirectory/);
   assert.match(locator, /\"Standalone\"/);
 });
+
+
+test('Runner release packages its Standalone chat companion exactly once at the installer-expected nested path', () => {
+  const packageScript = read('Package-RunMind-GitHub-Releases.ps1');
+  const runnerBlock = packageScript.slice(packageScript.indexOf("New-RunMindReleaseZip 'runner'"), packageScript.indexOf("New-RunMindReleaseZip 'powertoysrun'"));
+  const copies = runnerBlock.match(/Copy-ReleaseTree 'Release\\Standalone\\win-x64\\publish'/g) || [];
+  assert.equal(copies.length, 1);
+  assert.match(runnerBlock, /Release\\Runner\\win-x64\\publish\\Standalone\\win-x64\\publish/);
+  assert.doesNotMatch(runnerBlock, /'Standalone\\win-x64\\publish' \$stage/);
+  const installer = read('Install-RunMind-Runner.ps1');
+  assert.match(installer, /Release\\Runner\\win-x64\\publish/);
+  assert.match(installer, /Standalone\\win-x64\\publish/);
+});
+
+test('PowerToys Run and Command Palette settings use the RunMind product website', () => {
+  const plugin = read('Community.PowerToys.Run.Plugin.RunMind/plugin.json');
+  const palette = read('RunMind.CommandPalette/InlineModelSettingsPage.cs');
+  assert.match(plugin, /"Website":\s*"https:\/\/omid\.navy\/runmind"/);
+  assert.match(palette, /Website: https:\/\/omid\.navy\/runmind/);
+});

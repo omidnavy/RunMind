@@ -149,6 +149,14 @@
               <div class="context-meter" id="contextMeter" role="progressbar" aria-label="Estimated context utilization" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div class="context-meter-fill" id="contextMeterFill"></div></div>
               <div class="context-usage-foot"><span id="contextUsageMode">No messages yet</span><span id="contextUsagePercent">Estimate only</span></div>
             </div>
+            <section class="context-summary-section" aria-label="Project evidence used by the last Agent request">
+              <h2>Project evidence</h2>
+              <div class="context-usage-foot"><span id="projectContextUsage">No Agent project evidence used yet</span><span id="projectContextCoverage">Shown after an Agent request</span></div>
+              <details class="context-preview">
+                <summary>Inspect selected project files</summary>
+                <div class="context-preview-list" id="projectContextEvidenceList"><p class="research-note">No project evidence has been retrieved yet.</p></div>
+              </details>
+            </section>
             <div class="context-stat-grid">
               <div class="context-stat"><strong id="contextIncludedCount">0</strong><span>Messages included</span></div>
               <div class="context-stat"><strong id="contextSummarizedCount">0</strong><span>Messages summarized</span></div>

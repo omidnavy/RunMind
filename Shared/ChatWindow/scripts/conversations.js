@@ -46,7 +46,7 @@
       const startedAt = Date.now();
       generationStallWarningActive = false;
       const previousAssistant = [...messages].reverse().find(item => item.role === 'assistant');
-      const contextPlanForRequest = getManagedContextPlan(messages.filter(message => !message.pending));
+      const contextPlanForRequest = getManagedContextPlan(messages.filter(message => !message.pending), selection);
       const managedHistoryIsComplete = contextPlanForRequest.recentStart === 0 && contextPlanForRequest.omittedCount === 0 && !contextSummary;
       const previousResponseId = selection.provider === 'lmstudio' && managedHistoryIsComplete && previousAssistant?.provider === 'lmstudio' && previousAssistant?.model === selection.model
         ? previousAssistant.providerResponseId || null : null;
@@ -74,7 +74,7 @@
       sendButton.disabled = true; promptInput.disabled = true; attachButton.disabled = true; thinkButton.disabled = true; refreshButton.disabled = true;
       stopButton.hidden = false;
       setStatus(`Waiting for ${selection.provider === 'lmstudio' ? 'LM Studio' : 'Ollama'} (${selection.model})…`);
-      const requestMessages = buildManagedContext(selection.provider);
+      const requestMessages = buildManagedContext(selection.provider, selection);
       const onMetrics = stats => {
         assistantMessage.metrics.lastActivityAt = Date.now();
         if (stats.diagnostic) {

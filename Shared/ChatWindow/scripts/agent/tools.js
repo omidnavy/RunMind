@@ -142,7 +142,14 @@
             const approved = await requireAgentApproval({ title: 'Allow read-only Windows service inspection?', subtitle: `System Manager · ${action}`, detail: JSON.stringify({ action, service: args.service || '' }), allowForTask: true, toolName: name }, signal);
             if (!approved) return { cancelled: true, message: 'User declined the service inspection.' };
           }
-          return await callAgentHost('systemManager.services.action',{action,service:String(args.service||'')},signal);
+          return await callAgentHost('systemManager.services.action', {
+            action,
+            service: String(args.service || ''),
+            query: String(args.query || ''),
+            publisher: String(args.publisher || ''),
+            limit: args.limit,
+            offset: args.offset
+          }, signal);
         }
         if (name === 'system_manager_launch_application') {
           return await callAgentHost('systemManager.apps.launch',{applicationId:String(args.applicationId||''),arguments:Array.isArray(args.arguments)?args.arguments:[],behavior:String(args.behavior||'')},signal);
@@ -1413,9 +1420,9 @@ This note is stored locally in the RunMind WebView profile for this workspace.`,
             for (const [consumerPath, sources] of byImporter) {
               const file = await readWorkspaceText(consumerPath, 2 * 1024 * 1024);
               if (file.source !== 'workspace' || !file.handle) throw new Error(`'${consumerPath}' is not an editable workspace file.`);
-              consumers.push({ path: consumerPath, text: file.text, sources: [...sources] });
+              consumers.push({ path: consumerPath, text: file.analysisSource || file.text, sources: [...sources] });
             }
-            const result = projectIndexRefactorPublicApi(path, current.text, consumers, oldName, newName);
+            const result = projectIndexRefactorPublicApi(path, current.analysisSource || current.text, consumers, oldName, newName);
             if (args.apply !== true) return { ...result, applied: false, nextStep: 'Review every returned file preview. Apply only after explicit user approval.' };
             const files = result.changes.map(item => ({ path: item.path, content: item.content }));
             const applied = files.length === 1
@@ -1426,7 +1433,7 @@ This note is stored locally in the RunMind WebView profile for this workspace.`,
           if (!/\.(?:js|mjs|cjs)$/i.test(path)) throw new Error('Single-file Acorn refactoring supports .js, .mjs and .cjs. Use rename-public-api for statically resolved exported symbols.');
           const current = await readWorkspaceText(path, 2 * 1024 * 1024);
           if (current.source !== 'workspace' || !current.handle) throw new Error('Refactoring is restricted to an existing file in the selected workspace.');
-          const result = projectIndexRefactorJavaScript(current.text, { action, oldName: String(args.old_name || ''), newName: String(args.new_name || args.function_name || ''), declarationStart: args.declaration_start ?? args.selection_start, selectionEnd: args.selection_end });
+          const result = projectIndexRefactorJavaScript(current.analysisSource || current.text, { action, oldName: String(args.old_name || ''), newName: String(args.new_name || args.function_name || ''), declarationStart: args.declaration_start ?? args.selection_start, selectionEnd: args.selection_end });
           if (!result.changed) return { ...result, path };
           if (args.apply !== true) return { ...result, path, applied: false, nextStep: 'Review the returned content and diff. Call javascript_refactor again with apply=true only after the user approves the change.' };
           const applied = await executeAgentToolInternal('edit_file', { path, content: result.content }, signal, assistantMessage, taskContext);

@@ -477,6 +477,30 @@
         for (const item of assetReferences.slice(0, 25)) list.append(missionControlNode('li', '', `${item.from} → ${item.to} · ${item.kind} · ${item.targetIndexed ? 'indexed' : 'not indexed'}`));
         details.append(list); architectureSection.append(details);
       }
+      const topology = architecture.buildTopology || {};
+      if (topology.counts) {
+        const topologySection = missionControlSection('Build, test and CI topology', 'Static declarations and workflow relationships discovered from indexed project files. Commands are not executed.');
+        const topologyGrid = missionControlNode('div', 'mc-inline-stats');
+        for (const [label, value] of [['Build targets', topology.counts.buildTargets || 0], ['Test targets', topology.counts.testTargets || 0], ['Quality targets', topology.counts.qualityTargets || 0], ['CI workflows', topology.counts.workflows || 0], ['Relationships', topology.counts.relationships || 0]]) topologyGrid.append(missionControlNode('span', '', `${label}: ${value}`));
+        topologySection.append(topologyGrid);
+        for (const [label, rows] of [['Build targets', topology.buildTargets], ['Test targets', topology.testTargets], ['Quality targets', topology.qualityTargets]]) {
+          if (!Array.isArray(rows) || !rows.length) continue;
+          const details = missionControlNode('details', 'mc-expandable');
+          details.append(missionControlNode('summary', '', `View ${label.toLowerCase()} (${rows.length})`));
+          const list = missionControlNode('ul', 'mc-evidence');
+          for (const item of rows.slice(0, 40)) list.append(missionControlNode('li', '', `${item.command} · ${item.source} · ${item.confidence}`));
+          details.append(list); topologySection.append(details);
+        }
+        if (Array.isArray(topology.workflows) && topology.workflows.length) {
+          const details = missionControlNode('details', 'mc-expandable');
+          details.append(missionControlNode('summary', '', `View CI workflows (${topology.workflows.length})`));
+          const list = missionControlNode('ul', 'mc-evidence');
+          for (const workflow of topology.workflows.slice(0, 30)) list.append(missionControlNode('li', '', `${workflow.provider} · ${workflow.path} · ${workflow.jobCount} jobs`));
+          details.append(list); topologySection.append(details);
+        }
+        topologySection.append(missionControlNode('p', 'mc-muted', topology.truncated ? 'The topology summary reached an indexing/report bound. Some declarations may be omitted.' : topology.note || 'Static topology only; no build, test or CI execution was performed.'));
+        projectMissionControlElement.append(topologySection);
+      }
       projectMissionControlElement.append(architectureSection);
 
       const diagnosticSection = missionControlSection('Project Diagnostics', 'Manifest, package-manager, test-discovery and static import-graph checks. No environment probe or build/test command was run.');
@@ -532,7 +556,8 @@
       if (!projectIndexStatusElement) return;
       if (!index) { projectIndexStatusElement.textContent = 'No project index loaded.'; return; }
       const stats = index.stats || {};
-      projectIndexStatusElement.textContent = `${stats.files || 0} indexed files · ${index.technologies?.length || 0} languages · ${(index.frameworks || []).join(', ') || 'frameworks not detected'} · ${stats.reused || 0} reused · updated ${new Date(index.updatedAt).toLocaleString()}${stats.truncated ? ` · Partial: ${stats.reason || 'scan limit reached'}` : ''}`;
+      const topology = index.buildTopology || {}; const counts = topology.counts || {};
+      projectIndexStatusElement.textContent = `${stats.files || 0} indexed files · ${index.technologies?.length || 0} languages · ${(index.frameworks || []).join(', ') || 'frameworks not detected'} · ${counts.buildTargets || 0} build · ${counts.testTargets || 0} test · ${counts.workflows || 0} CI workflows · ${stats.reused || 0} reused · updated ${new Date(index.updatedAt).toLocaleString()}${stats.truncated ? ` · Partial: ${stats.reason || 'scan limit reached'}` : ''}`;
     }
     async function refreshProjectIndexStatus() {
       if (projectMissionControlElement) { projectMissionControlElement.hidden = true; projectMissionControlElement.textContent = ''; }
@@ -566,7 +591,8 @@
         $('#runProjectMissionControl').disabled = true;
       const result = await buildProjectIndex({ force: false, signal: projectIndexController.signal, onProgress: progress => { projectIndexStatusElement.textContent = `Indexing ${progress.files} files · scanned ${progress.scanned}…`; } });
         projectMissionControlElement.hidden = true; projectMissionControlElement.textContent = '';
-        projectIndexStatusElement.textContent = `${result.files} files indexed · ${result.technologies.length} languages · ${(result.frameworks || []).join(', ') || 'no framework hints'} · ${result.reused} reused · ${result.readBytes.toLocaleString()} bytes read${result.truncated ? ` · Partial: ${result.reason}` : ''}`;
+        const counts = result.buildTopology?.counts || {};
+        projectIndexStatusElement.textContent = `${result.files} files indexed · ${result.technologies.length} languages · ${(result.frameworks || []).join(', ') || 'no framework hints'} · ${counts.buildTargets || 0} build · ${counts.testTargets || 0} test · ${counts.workflows || 0} CI workflows · ${result.reused} reused · ${result.readBytes.toLocaleString()} bytes read${result.truncated ? ` · Partial: ${result.reason}` : ''}`;
         showToast(`Project index refreshed: ${result.files} files.`);
       } catch (error) { projectIndexStatusElement.textContent = error?.name === 'AbortError' ? 'Indexing cancelled; the previous index was retained.' : String(error?.message || error); if (error?.name !== 'AbortError') showToast('Project indexing failed.'); }
       finally { projectIndexController = null; button.disabled = false; button.textContent = 'Build / refresh index'; cancelButton.disabled = true; $('#runProjectMissionControl').disabled = false; }
