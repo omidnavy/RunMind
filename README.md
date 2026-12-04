@@ -208,4 +208,7 @@ Version metadata alignment is covered by a regression test. Generated assembly/p
 ## License
 
 RunMind is provided under the [MIT License](./LICENSE.txt).
-  <a target="_blank" href="https://omid.navy/posts/284/runmind-opensource-agentic-ai-assistant-for-windows">Read More</a>
+
+## Read More
+[INITIAL RELEASE STORY](https://omid.navy/posts/284/runmind-opensource-agentic-ai-assistant-for-windows).
+
