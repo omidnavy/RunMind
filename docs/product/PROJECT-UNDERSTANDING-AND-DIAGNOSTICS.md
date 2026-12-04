@@ -12,11 +12,15 @@ It does not run build commands, install dependencies, or change project files. I
 
 Project Diagnostics is the operational health/readiness layer. It checks manifest validity, dependency and lockfile consistency, configured toolchains, project scripts, build/test/lint configuration, JavaScript/TypeScript test discovery, environment requirements, and—when explicitly approved—installed runtime/tool versions and actual build/test/audit results.
 
-Static observations, live environment probes, and executed commands must be reported separately. The workflow is read-only by default. It does not install, upgrade, repair, format, or modify source/configuration files.
+Static observations, live environment probes, and executed commands must be reported separately. The workflow is read-only by default. It does not install, upgrade, repair, format, or modify source/configuration files. Supported static checks are independently re-evaluated by the Phase 2 Verification Engine; unsupported checks and incomplete scopes remain explicitly unverified.
+
+## Independent Verification
+
+The shared `RunMindVerification` module deterministically rechecks registered Project Diagnostics rules against the indexed project snapshot and validates evidence-reference integrity (workspace-relative path, line range and exact quote). Verification status (`verified`, `partially-verified`, `rejected`, or `unverified`) and confidence are reported separately from severity. A path, line range or quote match does not prove a natural-language claim. The read-only `verify_project_findings` tool leaves unsupported claims unverified and reports submitted/processed/omitted counts when bounded inputs are exceeded. See [Phase 2 — Independent Verification Engine](../project/PHASE-2-INDEPENDENT-VERIFICATION.md) for supported rules and limitations.
 
 ## Project Mission Control
 
-Project Mission Control is the read-only structured control center over the same persistent index. It reports index freshness/completeness, architecture coverage and examples, full static diagnostic checks, release criteria, prioritized evidence-backed next actions and optional test-impact results for explicitly supplied changed paths. If the index is older than five minutes, it attempts an incremental refresh and discloses a failed refresh rather than silently presenting stale data as current. Its Settings dashboard is rendered with safe DOM APIs and the Agent tool returns the same versioned report. It does not become a second index or execute commands.
+Project Mission Control is the read-only structured control center over the same persistent index. It reports index freshness/completeness, architecture coverage and examples, full static diagnostic checks, release criteria, prioritized evidence-backed next actions and optional test-impact results for explicitly supplied changed paths. If the index is older than five minutes, it attempts an incremental refresh and discloses a failed refresh rather than silently presenting stale data as current. Its Settings dashboard is rendered with safe DOM APIs and the Agent tool returns the same versioned report. It does not become a second index or execute commands. Its diagnostics section includes the independent Phase 2 verification summary; verification metadata does not change the underlying release-readiness calculations.
 
 ## Test Impact Analysis
 

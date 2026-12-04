@@ -13,6 +13,7 @@ This index is the map for the maintained RunMind guides. Start with the [reposit
 - [Advanced intelligence and extensibility](product/ADVANCED-INTELLIGENCE-AND-EXTENSIBILITY.md) — Change Impact Explorer, Development Session Timeline, System Intelligence, orchestration, MCP, Skills, adapters, and Runner plugins.
 - [Project understanding and diagnostics](product/PROJECT-UNDERSTANDING-AND-DIAGNOSTICS.md) — project indexing, architecture, and diagnostic summaries.
 - [Project Mission Control](product/PROJECT-MISSION-CONTROL.md) — project health and workflow context.
+- [Phase 2 — Independent Verification Engine](project/PHASE-2-INDEPENDENT-VERIFICATION.md) — deterministic diagnostics rechecks, evidence integrity, verification status semantics, and limits.
 - [Change Impact Explorer v2](product/CHANGE-IMPACT-EXPLORER-V2.md) — Git-aware change analysis, evidence, and confidence semantics.
 - [Unified workspace selection](product/UNIFIED-WORKSPACE-SELECTION.md) — workspace identity and shared-host behavior.
 
@@ -50,6 +51,7 @@ This index is the map for the maintained RunMind guides. Start with the [reposit
 ## Project status and releases
 
 - [Build and validation status](project/BUILD-STATUS.md) — current source-level checks, Windows certification status, and open release gates.
+- [Phase 2 validation report](project/PHASE-2-VALIDATION-REPORT.md) — portable tests and remaining Windows acceptance requirements.
 - [Roadmap](../ROADMAP.md) — remaining priorities and future candidates.
 - [RunMind 3.5.0 release notes](releases/3.5.0-RELEASE-NOTES.md)
 - [RunMind 3.4.1 release notes](releases/3.4.1-RELEASE-NOTES.md)

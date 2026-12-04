@@ -15,6 +15,11 @@
 - Reserve a bounded project-evidence budget before conversation-history selection and expose the actual selected evidence and estimated token use in Context Manager.
 - Capture credential-free Agent execution snapshots for provider/model, generation settings, context budgets, workspace/index identity, and selected evidence metadata; persist snapshots with task checkpoints and reject execution-identity drift.
 - Document Phase 1 behavior, index migration, retrieval bounds, static-topology limitations, snapshot privacy, and remaining Windows validation in `docs/project/PHASE-1-PROJECT-INTELLIGENCE.md`.
+- Add a shared, read-only Independent Verification Engine that rechecks registered Project Diagnostics rules against indexed project facts and validates evidence path/line/quote integrity without treating reference matches as proof of natural-language claims.
+- Add the workspace-scoped `verify_project_findings` tool, per-check verification status/confidence in Project Diagnostics, and verification summaries in Project Mission Control.
+- Surface file/manifest-level truncation as `index-truncated` and skip malformed-JSON conclusions when the manifest text itself is marked truncated.
+- Register every currently emitted Project Diagnostics rule with a deterministic verifier and add regression coverage for unsupported claims, incomplete indexes, truncated evidence, mismatched quotes, traversal paths, explicit omitted-item counts, and rule-registry drift.
+- Document verification semantics, supported rules, safety boundaries, and remaining Windows acceptance in `docs/project/PHASE-2-INDEPENDENT-VERIFICATION.md`.
 
 This file records product-level milestones, not every implementation patch. Detailed historical entries are retained in [the archived changelog](docs/archive/historical-changelog/CHANGELOG-DETAILED-HISTORY.md).
 

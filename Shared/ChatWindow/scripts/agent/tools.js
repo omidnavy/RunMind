@@ -86,7 +86,7 @@
     }
     async function executeAgentToolInternal(name, args, signal, assistantMessage, taskContext = {}) {
       if (signal.aborted) throw new DOMException('Task cancelled.', 'AbortError');
-      const readOnlyTools = new Set(['current_datetime', 'calculate', 'regex_test', 'diagnose_connection', 'validate_json_schema', 'read_pdf', 'inspect_archive', 'infer_dataset_schema', 'fetch_webpage', 'web_search', 'list_files', 'read_file', 'search_files', 'file_info', 'checksum_file', 'compare_files', 'project_overview', 'project_index', 'project_search', 'project_index_overview', 'project_symbol_graph', 'javascript_refactor', 'project_validate', 'project_understanding', 'project_diagnostics', 'project_mission_control', 'project_test_impact', 'project_change_impact', 'project_release_readiness', 'node_debugger_list_sessions', 'node_debugger_events', 'list_developer_workflows', 'start_developer_workflow', 'validate_json', 'transform_json', 'validate_dataset', 'verify_artifact', 'analyze_csv', 'compare_datasets', 'generate_statistics', 'compare_folders', 'find_duplicates', 'image_metadata', 'read_image', 'extract_links', 'extract_metadata', 'extract_tables', 'read_sitemap', 'read_rss_feed', 'page_to_markdown', 'check_links', 'compare_webpages', 'crawl_website', 'research_topic', 'system_manager_find_applications', 'system_manager_list_startup_applications', 'system_manager_list_adapters', 'system_manager_list_processes', 'system_manager_find_port_owner', 'system_manager_diagnostics', 'system_manager_read_event_log', 'system_manager_investigate_crashes', 'system_manager_resource_monitor', 'system_manager_storage_health', 'system_manager_security_posture', 'system_manager_targeted_network_diagnostics', 'system_manager_health_report', 'runtime_log_correlation', 'development_session_timeline']);
+      const readOnlyTools = new Set(['current_datetime', 'calculate', 'regex_test', 'diagnose_connection', 'validate_json_schema', 'read_pdf', 'inspect_archive', 'infer_dataset_schema', 'fetch_webpage', 'web_search', 'list_files', 'read_file', 'search_files', 'file_info', 'checksum_file', 'compare_files', 'project_overview', 'project_index', 'project_search', 'project_index_overview', 'project_symbol_graph', 'javascript_refactor', 'project_validate', 'project_understanding', 'project_diagnostics', 'verify_project_findings', 'project_mission_control', 'project_test_impact', 'project_change_impact', 'project_release_readiness', 'node_debugger_list_sessions', 'node_debugger_events', 'list_developer_workflows', 'start_developer_workflow', 'validate_json', 'transform_json', 'validate_dataset', 'verify_artifact', 'analyze_csv', 'compare_datasets', 'generate_statistics', 'compare_folders', 'find_duplicates', 'image_metadata', 'read_image', 'extract_links', 'extract_metadata', 'extract_tables', 'read_sitemap', 'read_rss_feed', 'page_to_markdown', 'check_links', 'compare_webpages', 'crawl_website', 'research_topic', 'system_manager_find_applications', 'system_manager_list_startup_applications', 'system_manager_list_adapters', 'system_manager_list_processes', 'system_manager_find_port_owner', 'system_manager_diagnostics', 'system_manager_read_event_log', 'system_manager_investigate_crashes', 'system_manager_resource_monitor', 'system_manager_storage_health', 'system_manager_security_posture', 'system_manager_targeted_network_diagnostics', 'system_manager_health_report', 'runtime_log_correlation', 'development_session_timeline']);
       if (name.startsWith('system_manager_')) {
         if (!systemManagerSettingsCache?.enabled) throw new Error('Windows System Manager is disabled. Enable it in the System Manager menu first.');
         if (deepResearchEnabled || taskContext?.deepResearch || taskContext?.subAgentDepth) throw new Error('System Manager operations are unavailable in Deep Research and delegated sub-agent tasks.');
@@ -1139,7 +1139,15 @@ Expected SHA-256: ${String(args.sha256 || '(not supplied)')}`, risky: true, perm
           if (!agentDirectoryHandle) throw new Error('No task folder selected.');
           const index = await loadProjectIndex();
           if (!index) throw new Error('Build or refresh the project index before running Project Diagnostics.');
-          return projectIndexBuildDiagnostics(index);
+          const report = projectIndexBuildDiagnostics(index);
+          return RunMindVerification.verifyProjectDiagnostics(index, report);
+        }
+        case 'verify_project_findings': {
+          if (!agentDirectoryHandle) throw new Error('No task folder selected.');
+          const index = await loadProjectIndex();
+          if (!index) throw new Error('Build or refresh the project index before verifying findings.');
+          if (!Array.isArray(args.findings) || !args.findings.length) throw new Error('Provide at least one finding with a claim and optional evidence references.');
+          return RunMindVerification.verifySubmittedFindings(index, args.findings);
         }
         case 'project_mission_control': {
           if (!agentDirectoryHandle) throw new Error('No task folder selected.');
