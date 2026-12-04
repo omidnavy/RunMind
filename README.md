@@ -19,7 +19,6 @@
   <a href="./CHANGELOG.md">Changelog</a> ·
   <a href="./ROADMAP.md">Roadmap</a>
   <a target="_blank" href="https://omid.navy/runmind">RunMind Website</a>
-  <a target="_blank" href="https://omid.navy/posts/284/runmind-opensource-agentic-ai-assistant-for-windows">Read More</a>
 
 </p>
 
@@ -209,3 +208,4 @@ Version metadata alignment is covered by a regression test. Generated assembly/p
 ## License
 
 RunMind is provided under the [MIT License](./LICENSE.txt).
+  <a target="_blank" href="https://omid.navy/posts/284/runmind-opensource-agentic-ai-assistant-for-windows">Read More</a>
