@@ -1228,6 +1228,156 @@ Expected SHA-256: ${String(args.sha256 || '(not supplied)')}`, risky: true, perm
           result.generatedAt = new Date().toISOString();
           return result;
         }
+        case 'project_code_review_context': {
+          if (!agentDirectoryHandle) throw new Error('Select the project workspace before starting Code Review.');
+          const identity = await projectDevelopmentEnsureIdentity(signal);
+          if (!identity?.available) throw new Error(identity?.reason || 'Code Review requires the selected native workspace identity.');
+          const approved = await requireAgentApproval({
+            title: 'Read the current Git changes for Code Review?',
+            subtitle: 'Git read-only · Code Review dossier',
+            detail: 'Reads the current branch, staged and unstaged diffs, untracked path names, merge conflicts and whitespace checks. RunMind also refreshes the selected project index and reads indexed project source for review context. It does not stage, commit, restore, execute commands or modify project files.',
+            risky: false, permissionCategory: 'gitRead'
+          }, signal);
+          if (!approved) return { cancelled: true, message: 'Code Review Git access was declined.' };
+          const snapshot = await callAgentHost('git.run', { action: 'review_snapshot', contextId: workspaceContext.id }, signal, 60000);
+          if (!snapshot?.success) throw new Error(snapshot?.error || 'Git review snapshot could not be collected. Select this canonical workspace with git_select_repository first.');
+          await buildProjectIndex({ force: false, signal });
+          const index = await loadProjectIndex();
+          if (!index) throw new Error('The project index could not be refreshed for Code Review.');
+          const analysis = projectDevelopmentAnalyzeGitSnapshot(index, snapshot);
+          if (!analysis.changedPaths?.length) return {
+            available: true, empty: true, workspace: identity.folder, branch: analysis.branch,
+            message: 'No staged, unstaged, renamed or untracked changes were detected. Code Review has nothing to inspect.',
+            snapshotTruncated: snapshot.truncated === true, indexUpdatedAt: index.updatedAt
+          };
+          const maximum = Math.max(5000, Math.min(10000, Math.floor(Number(args.max_diff_chars) || 8000)));
+          const stagedRaw = String(analysis.diffs?.staged || '');
+          const unstagedRaw = String(analysis.diffs?.unstaged || '');
+          let stagedBudget = Math.min(stagedRaw.length, Math.floor(maximum / 2));
+          let unstagedBudget = Math.min(unstagedRaw.length, maximum - stagedBudget);
+          let remaining = maximum - stagedBudget - unstagedBudget;
+          if (remaining > 0) {
+            const stagedExtra = Math.min(remaining, stagedRaw.length - stagedBudget);
+            stagedBudget += stagedExtra; remaining -= stagedExtra;
+          }
+          if (remaining > 0) unstagedBudget += Math.min(remaining, unstagedRaw.length - unstagedBudget);
+          const stagedDiff = stagedRaw.slice(0, stagedBudget);
+          const unstagedDiff = unstagedRaw.slice(0, unstagedBudget);
+          const diffTruncated = stagedDiff.length < stagedRaw.length || unstagedDiff.length < unstagedRaw.length;
+          const allUntrackedRows = Array.isArray(snapshot.untrackedPaths) ? snapshot.untrackedPaths : [];
+          const untrackedRows = allUntrackedRows.slice(0, 50).map(path => String(path).replace(/\\/g, '/')).filter(Boolean);
+          const untrackedOmitted = Math.max(0, allUntrackedRows.length - untrackedRows.length);
+          const symbols = (analysis.changedSymbols || []).slice(0, 20).map(item => item.name).filter(Boolean);
+          const retrieval = projectIndexRetrieveContext(index, `Review changed code ${analysis.changedPaths.slice(0, 60).join(' ')} ${symbols.join(' ')}`, { maxFiles: 4, maxTokens: 750, includeNeighbors: true });
+          const testReport = projectDevelopmentBuildTestAnalysis(index, projectDevelopmentLoadMemory());
+          const testRecommendations = projectDevelopmentRecommendBuildTestTargets(index, analysis.changedPaths || []);
+          const reviewId = `cr-${crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2, 12)}`}`;
+          const session = {
+            reviewId, createdAt: new Date().toISOString(), workspace: identity.folder, workspaceFingerprint: identity.key,
+            contextId: workspaceContext.id, branch: analysis.branch, indexUpdatedAt: index.updatedAt, indexVersion: Number(index.version) || null,
+            indexPartial: index.stats?.truncated === true || (index.files || []).some(file => file.textTruncated || file.analysisSourceTruncated || file.manifestTruncated),
+            gitSnapshotTruncated: snapshot.truncated === true, diffTruncated,
+            changedFiles: (analysis.changedFiles || []).slice(0, 300), diffSummary: analysis.diffSummary || {},
+            conflicts: analysis.conflicts || { count: 0, paths: [] }, testRecommendations: [
+              ...(testRecommendations.recommendations?.tests || []).map(item => ({ ...item, kind: 'test' })),
+              ...(testRecommendations.recommendations?.quality || []).map(item => ({ ...item, kind: 'quality' })),
+              ...(testRecommendations.recommendations?.builds || []).map(item => ({ ...item, kind: 'build' }))
+            ].slice(0, 30).map(item => ({
+              targetId: item.id || item.targetId || null, kind: item.kind, ecosystem: item.ecosystem || null,
+              name: item.name, confidence: item.recommendationConfidence || item.confidence || 'unknown',
+              reason: item.reason || '', source: item.source || '', executable: item.execution?.supported === true
+            })),
+            changedPaths: analysis.changedPaths.slice(0, 500)
+          };
+          const sessionKey = `runmind.project-code-review-sessions.v1.${identity.key}`;
+          const pending = await workspaceDbAction('readonly', 'get', undefined, sessionKey) || [];
+          const nextPending = [...(Array.isArray(pending) ? pending.filter(item => new Date(item.createdAt).getTime() > Date.now() - 3 * 60 * 60 * 1000) : []), session].slice(-10);
+          await workspaceDbAction('readwrite', 'put', nextPending, sessionKey);
+          const changedFiles = (analysis.changedFiles || []).slice(0, 300).map(item => ({ path: item.path, originalPath: item.originalPath || null, staged: item.staged === true, unstaged: item.unstaged === true, untracked: item.untracked === true, conflicted: item.conflicted === true, status: `${item.indexStatus || ''}${item.worktreeStatus || ''}` }));
+          return {
+            available: true, empty: false, reviewId, generatedAt: session.createdAt, scope: 'current-git-working-tree',
+            project: { root: index.rootName, indexVersion: index.version, indexUpdatedAt: index.updatedAt, partial: session.indexPartial, fileCount: index.stats?.files || index.files?.length || 0 },
+            git: { branch: analysis.branch, status: analysis.status, stagedCount: analysis.summary?.staged || 0, unstagedCount: analysis.summary?.unstaged || 0, untrackedCount: analysis.summary?.untracked || 0, conflicts: analysis.conflicts, whitespace: analysis.whitespace, truncated: session.gitSnapshotTruncated },
+            changedPathCount: analysis.changedPaths.length, changedPathsOmitted: Math.max(0, analysis.changedPaths.length - 50),
+            changedFiles: changedFiles.slice(0, 50), changedFilesOmitted: Math.max(0, (analysis.changedFiles || []).length - 50), changedPaths: session.changedPaths.slice(0, 50),
+            diffSummary: analysis.diffSummary,
+            diffs: { staged: stagedDiff, unstaged: unstagedDiff, truncated: diffTruncated, omittedCharacters: Math.max(0, stagedRaw.length + unstagedRaw.length - stagedDiff.length - unstagedDiff.length) },
+            untrackedPaths: untrackedRows, untrackedFilesOmitted: untrackedOmitted,
+            changedSymbols: (analysis.changedSymbols || []).slice(0, 20).map(item => ({ path: item.path, name: item.name, kind: item.kind || null, change: item.change || null, confidence: item.confidence || null, changedLine: item.changedLine || null })),
+            changedSymbolsOmitted: Math.max(0, (analysis.changedSymbols || []).length - 20),
+            architectureImpact: analysis.architectureImpact ? {
+              summary: analysis.architectureImpact.summary, risk: analysis.architectureImpact.risk,
+              confidence: analysis.architectureImpact.confidence,
+              directDependents: (analysis.architectureImpact.directDependents || []).slice(0, 12),
+              transitiveDependents: (analysis.architectureImpact.transitiveDependents || []).slice(0, 12),
+              impactedModules: (analysis.architectureImpact.impactedModules || []).slice(0, 10),
+              tests: (analysis.architectureImpact.tests || []).slice(0, 12).map(item => typeof item === 'string' ? item : ({ path: item.path || item.testPath || null, confidence: item.confidence || null, reason: item.reason || null })),
+              limitations: (analysis.architectureImpact.limitations || []).slice(0, 10)
+            } : null,
+            rankedProjectEvidence: (retrieval.selectedFiles || []).slice(0, 4),
+            rankedProjectEvidenceOmitted: Math.max(0, (retrieval.selectedFiles || []).length - 4),
+            contextRetrieval: { strategy: retrieval.strategy, candidates: retrieval.candidates, estimatedTokens: retrieval.estimatedTokens, budgetTokens: retrieval.budgetTokens, truncated: retrieval.truncated, indexCoverage: retrieval.indexCoverage, note: retrieval.note },
+            testRecommendations: {
+              summary: testRecommendations.summary || {},
+              tests: (testRecommendations.recommendations?.tests || []).slice(0, 8).map(item => ({ id: item.id || null, name: item.name || null, ecosystem: item.ecosystem || null, confidence: item.recommendationConfidence || item.confidence || null, reason: item.reason || null, source: item.source || null })),
+              quality: (testRecommendations.recommendations?.quality || []).slice(0, 5).map(item => ({ id: item.id || null, name: item.name || null, ecosystem: item.ecosystem || null, confidence: item.recommendationConfidence || item.confidence || null, reason: item.reason || null, source: item.source || null })),
+              builds: (testRecommendations.recommendations?.builds || []).slice(0, 5).map(item => ({ id: item.id || null, name: item.name || null, ecosystem: item.ecosystem || null, confidence: item.recommendationConfidence || item.confidence || null, reason: item.reason || null, source: item.source || null })),
+              affectedTestFiles: (testRecommendations.recommendations?.affectedTestFiles || []).slice(0, 12).map(item => typeof item === 'string' ? item : ({ path: item.path || null, confidence: item.confidence || null, reason: item.reason || null })),
+              truncated: testRecommendations.truncated === true
+            },
+            buildTestCoverage: { targetsDiscovered: testReport.targets?.length || 0, history: testReport.history?.summary || null },
+            limitations: [
+              'Only the captured local Git working tree is in scope. This is not a review of every commit on a branch or a remote pull request.',
+              'Untracked file contents come from the bounded Project Intelligence index. Ignored, excluded, binary, unindexed or truncated files may be omitted.',
+              'The review dossier has a bounded diff and evidence preview. Read changed files and relevant neighbors through read_file rather than treating the preview as the complete source.',
+              'The static dependency graph and test recommendations are heuristic and may not capture dynamic dependencies or runtime behavior.',
+              ...(snapshot.truncated ? ['The native Git snapshot was truncated. Findings must not be described as exhaustive.'] : []),
+              ...(diffTruncated ? ['The diff payload was truncated to the review budget.'] : []),
+              ...(untrackedOmitted ? [`${untrackedOmitted} untracked file(s) could not be included as source evidence.`] : []),
+              ...(index.stats?.truncated ? ['The project index is partial.'] : [])
+            ]
+          };
+        }
+        case 'submit_project_code_review': {
+          if (!agentDirectoryHandle) throw new Error('Select the project workspace before saving a Code Review.');
+          if (!globalThis.RunMindCodeReview || !globalThis.RunMindVerification) throw new Error('The Code Review and verification modules are unavailable.');
+          const identity = await projectDevelopmentEnsureIdentity(signal);
+          if (!identity?.available) throw new Error(identity?.reason || 'The selected native workspace identity is unavailable.');
+          const sessionKey = `runmind.project-code-review-sessions.v1.${identity.key}`;
+          const pending = await workspaceDbAction('readonly', 'get', undefined, sessionKey) || [];
+          const reviewId = String(args.review_id || '').trim();
+          const session = (Array.isArray(pending) ? pending : []).find(item => item.reviewId === reviewId && item.workspaceFingerprint === identity.key);
+          if (!session) throw new Error('The review_id is unknown, expired, or belongs to another workspace. Start a fresh project_code_review_context before submitting findings.');
+          if (Date.now() - new Date(session.createdAt).getTime() > 3 * 60 * 60 * 1000) throw new Error('This Code Review session expired. Start a fresh review so findings are checked against current project evidence.');
+          const index = await loadProjectIndex();
+          if (!index || index.updatedAt !== session.indexUpdatedAt) throw new Error('The project index changed after this review snapshot was captured. Start a fresh Code Review before submitting findings.');
+          const suppliedFindings = Array.isArray(args.findings) ? args.findings : [];
+          const omittedFindings = Math.max(0, suppliedFindings.length - RunMindCodeReview.maxFindings);
+          const normalizedFindings = RunMindCodeReview.deduplicateFindings(suppliedFindings.slice(0, RunMindCodeReview.maxFindings).map(RunMindCodeReview.normalizeFinding));
+          const verifierInput = normalizedFindings.map(item => ({
+            rule_id: item.ruleId || undefined, title: item.title, claim: item.claim,
+            evidence: item.evidence.map(evidence => ({ path: evidence.path, line_start: evidence.lineStart || undefined, line_end: evidence.lineEnd || undefined, quote: evidence.quote || undefined }))
+          }));
+          const verification = RunMindVerification.verifySubmittedFindings(index, verifierInput);
+          const record = RunMindCodeReview.buildReviewRecord({ session, summary: args.summary, assessment: args.assessment, findings: normalizedFindings, verification, recommendations: args.recommendations, omittedFindings });
+          const historyKey = `runmind.project-code-reviews.v1.${identity.key}`;
+          const priorHistory = await workspaceDbAction('readonly', 'get', undefined, historyKey) || [];
+          const history = [record, ...(Array.isArray(priorHistory) ? priorHistory.filter(item => item.id !== record.id) : [])].slice(0, RunMindCodeReview.maxReviews);
+          let serialized = JSON.stringify(history);
+          while (serialized.length > 3 * 1024 * 1024 && history.length > 1) { history.pop(); serialized = JSON.stringify(history); }
+          if (serialized.length > 3 * 1024 * 1024) throw new Error('This review is too large to persist safely. Reduce findings or evidence and submit again.');
+          await workspaceDbAction('readwrite', 'put', history, historyKey);
+          const remaining = (Array.isArray(pending) ? pending : []).filter(item => item.reviewId !== reviewId);
+          await workspaceDbAction('readwrite', 'put', remaining, sessionKey);
+          document.dispatchEvent(new CustomEvent('runmind:code-review-updated', { detail: { review: record, workspaceFingerprint: identity.key } }));
+          return {
+            saved: true, reviewId: record.id, createdAt: record.createdAt, workspace: record.workspace, branch: record.branch,
+            changedFiles: record.changedFiles.length, findings: record.findings.length, omittedFindings: record.verification.omitted,
+            severityCounts: record.severityCounts, verificationCounts: record.verificationCounts,
+            verificationPolicy: record.verification.policy,
+            message: 'The Code Review was saved to local project history. Natural-language findings remain AI-generated hypotheses; inspect evidence and verification status before acting.'
+          };
+        }
         case 'project_build_test_intelligence': {
           if (!agentDirectoryHandle) throw new Error('No task folder selected.');
           await projectDevelopmentEnsureIdentity(signal);

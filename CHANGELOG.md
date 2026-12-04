@@ -24,6 +24,11 @@
 - Add `project_run_build_test_target`, which accepts only a current indexed target ID, refreshes the index before execution, uses fixed reviewed invocation plans, and always requires fresh approval through the existing native process bridge. CMake placeholders, ambiguous Go workspaces, missing Gradle wrappers, and unregistered executors remain recommendation-only.
 - Report native 512-KB-per-stream capture limits and ChatWindow stdout/stderr response limits with explicit omitted-character counts; retain only redacted run summaries in local project memory.
 - Document supported executors, recommendation scope, CI/test discovery limitations, approval risks, and Windows acceptance in `docs/project/PHASE-3-BUILD-TEST-INTELLIGENCE.md`.
+- Add a shared, read-only Code Review workspace to the canonical ChatWindow, backed by the existing Git snapshot, Project Intelligence context retrieval, Phase 2 evidence assessment, and Phase 3 test/build recommendations.
+- Add bounded `project_code_review_context` and `submit_project_code_review` Agent tools; capture a workspace-scoped Git/index snapshot, require fresh Git-read approval, inspect relevant source with existing file tools, normalize/deduplicate/severity-sort findings, and persist up to 20 local review records per workspace.
+- Keep natural-language code/security claims explicitly unverified; separate supported deterministic rule results from evidence-reference integrity and expose partial/truncated coverage.
+- Add severity/evidence/search filters, finding details, test recommendations, coverage limitations, Ask Agent follow-up, and Markdown export. The first release is local and read-only: it does not edit files, run tests, stage/commit changes, or publish remote pull-request comments.
+- Document Code Review scope, evidence semantics, workflow, bounded result payloads, local history and Windows acceptance in `docs/project/PHASE-4-CODE-REVIEW.md`.
 
 This file records product-level milestones, not every implementation patch. Detailed historical entries are retained in [the archived changelog](docs/archive/historical-changelog/CHANGELOG-DETAILED-HISTORY.md).
 

@@ -4,7 +4,7 @@ This roadmap describes current priorities. Completed milestones and implementati
 
 ## Current release line: 3.5.0
 
-RunMind has four access points: Standalone, PowerToys Run, Command Palette and Runner. The first three host the Full Agent. Runner is a separate restricted Quick Host. Current major capabilities include Project Intelligence, Change Impact Explorer v2, Deep Research, Agent orchestration/checkpoints, Developer Infrastructure, System Manager, Live Resource Intelligence, Process Intelligence, MCP/Skills and unified Runner search.
+RunMind has four access points: Standalone, PowerToys Run, Command Palette and Runner. The first three host the Full Agent. Runner is a separate restricted Quick Host. Current major capabilities include Project Intelligence, Independent Verification, Build & Test Intelligence, local Code Review, Change Impact Explorer v2, Deep Research, Agent orchestration/checkpoints, Developer Infrastructure, System Manager, Live Resource Intelligence, Process Intelligence, MCP/Skills and unified Runner search.
 
 ## Priority 0 — release hardening
 
@@ -18,6 +18,9 @@ RunMind has four access points: Standalone, PowerToys Run, Command Palette and R
 A bounded tool-using Quick Agent mode remains a separate future milestone for PowerToys Run, Command Palette and Runner. It is not the same as today's inline LLM answer. The three hosts should share one policy/tool implementation; host-specific shortcuts must not create three different agents.
 
 ## Priority 2 — deeper intelligence
+
+Phase 1–4 of the Project Intelligence roadmap are implemented in the 3.5.0 source line. Code Review is currently local and read-only; remote PR/MR integration, write-back fixes and CI result ingestion remain future candidates rather than implied current capabilities.
+
 
 - Change Impact Explorer: broaden framework-specific/runtime dependency evidence and integrate verified test execution results while preserving explicit uncertainty.
 - System Intelligence: correlate resource, service and event evidence over opt-in sessions without introducing an always-on service by default.

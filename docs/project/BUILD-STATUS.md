@@ -4,7 +4,7 @@
 **Target platform:** Windows 11 x64, `net10.0-windows10.0.22621.0`.  
 **Status:** Portable JavaScript regression tests and static version/link checks pass in the available environment. Native Windows release certification remains open.
 
-This page records source checks through the 3.5.0 Phase 1 Project Intelligence, Phase 2 Independent Verification, and Phase 3 Build & Test Intelligence updates, in addition to Agent Toolsets and host-specific release packaging. It deliberately separates portable source checks from Windows/.NET build and runtime acceptance.
+This page records source checks through the 3.5.0 Phase 1 Project Intelligence, Phase 2 Independent Verification, Phase 3 Build & Test Intelligence, and Phase 4 Code Review updates, in addition to Agent Toolsets and host-specific release packaging. It deliberately separates portable source checks from Windows/.NET build and runtime acceptance.
 
 ## Host layout
 
@@ -19,13 +19,14 @@ The release script builds all four projects, packages/signs the Command Palette 
 
 ## Checks performed for this update
 
-- **Portable regression suite:** 403 tests passed, 0 failed (`node --test tests/*.test.cjs`) in the clean-extract Phase 3 validation.
+- **Portable regression suite:** 419 tests passed, 0 failed (`node --test tests/*.test.cjs`) from the clean extraction of the final Phase 4 ZIP.
 - **Test runtime:** Node.js `v22.16.0`. Project guidance targets Node.js 24+; repeat the suite under Node.js 24+ on the target Windows toolchain before certification.
 - **Phase 1 Project Intelligence:** schema-v8 topology, ranked context retrieval, reserved evidence budgeting and credential-free execution snapshots are covered by the portable suite.
 - **Phase 2 Independent Verification:** 24 focused tests cover deterministic diagnostic rechecks, evidence integrity, incomplete scopes, unsupported natural-language claims, explicit processing caps and verifier coverage for all current Project Diagnostics rules.
 - **Phase 3 Build & Test Intelligence:** 16 focused tests cover ecosystem-aware recommendations, monorepo scoping, CI workflow links, fixed executors, package-manager conflicts, approval/tool contracts, target freshness and explicit output truncation.
-- **Static file checks:** all JavaScript files under `Shared/ChatWindow/scripts` passed `node --check`; four JSON and twelve XML project/UI/manifest files parsed successfully.
-- **Archive validation:** the Phase 3 source ZIP passed CRC/integrity and SHA-256 checks; all 403 tests also passed when run from a clean extraction of that ZIP.
+- **Phase 4 Code Review:** 16 focused tests cover safe finding normalization, path traversal rejection, deduplication/severity handling, separate claim/rule/evidence statuses, omitted evidence, bounded tool schemas, workspace-scoped review sessions/history, read-only workflow constraints, shared ChatWindow loading, text-only rendering and Markdown export.
+- **Static file checks:** 24 JavaScript files under `Shared/ChatWindow/scripts` passed `node --check`; four JSON and twelve XML project/UI/manifest files parsed successfully; all 29 local script/stylesheet references in `Shared/ChatWindow.html` resolve.
+- **Archive validation:** the Phase 3 source ZIP passed CRC/integrity and SHA-256 checks; The Phase 4 source ZIP passed CRC integrity, clean extraction, SHA-256 sidecar verification and all 419 tests from the extracted copy; see `PHASE-4-VALIDATION-REPORT.md`.
 - **Version metadata:** all four host project versions, the PowerToys Run plugin manifest, Command Palette MSIX project and manifest versions, MCP client identification, and Runner uninstall display version are statically aligned at `3.5.0` (MSIX four-part version `3.5.0.0`).
 - **README references:** 27 local Markdown/HTML link and image references in the repository front page resolve from the repository root, including all four bundled screenshots.
 - **Agent Toolsets:** regression tests cover profile/group/individual filtering, System Manager master-switch gating, tool reporting, provider-neutral integration and execution-time rejection of disabled tools.
@@ -35,7 +36,7 @@ The release script builds all four projects, packages/signs the Command Palette 
 
 No Windows/.NET release build, MSIX packaging/signing, actual ZIP creation, PowerToys deployment or WebView2 runtime acceptance is claimed here. The `.bat` and `.ps1` operational scripts were not executed because this environment has no Windows PowerShell or .NET SDK.
 
-See the [Phase 2 verification design](PHASE-2-INDEPENDENT-VERIFICATION.md), [Phase 3 Build & Test design](PHASE-3-BUILD-TEST-INTELLIGENCE.md), and [Phase 3 validation report](PHASE-3-VALIDATION-REPORT.md) for semantics and acceptance cases. On Windows with Node.js 24+ and the .NET 10 SDK, run [`Validate-RunMind-Windows.ps1`](../../Validate-RunMind-Windows.ps1). It runs the portable suite, builds Release x64, and verifies host outputs; it does not install hosts. Then complete the [P7 Windows acceptance checklist](../P7-WINDOWS-ACCEPTANCE.md), the [Process Intelligence Windows checklist](../system/PROCESS-INTELLIGENCE-WINDOWS-ACCEPTANCE.md), and applicable [Runner acceptance checks](../runner/RUNNER-IMPLEMENTATION.md).
+See the [Phase 2 verification design](PHASE-2-INDEPENDENT-VERIFICATION.md), [Phase 3 Build & Test design](PHASE-3-BUILD-TEST-INTELLIGENCE.md), [Phase 4 Code Review design](PHASE-4-CODE-REVIEW.md), and the corresponding validation reports for semantics and acceptance cases. On Windows with Node.js 24+ and the .NET 10 SDK, run [`Validate-RunMind-Windows.ps1`](../../Validate-RunMind-Windows.ps1). It runs the portable suite, builds Release x64, and verifies host outputs; it does not install hosts. Then complete the [P7 Windows acceptance checklist](../P7-WINDOWS-ACCEPTANCE.md), the [Process Intelligence Windows checklist](../system/PROCESS-INTELLIGENCE-WINDOWS-ACCEPTANCE.md), and applicable [Runner acceptance checks](../runner/RUNNER-IMPLEMENTATION.md).
 
 ## Release gates still open
 

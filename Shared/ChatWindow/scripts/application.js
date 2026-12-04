@@ -641,6 +641,242 @@
         await deleteDeveloperWorkflow(id); await refreshDeveloperWorkflowList(); showToast(`Workflow '${workflow.name}' deleted.`);
       } catch (error) { showToast(`Could not delete workflow: ${error?.message || error}`); }
     });
+    const codeReviewWorkspace = $('#codeReviewWorkspace');
+    const codeReviewHistoryList = $('#codeReviewHistoryList');
+    let codeReviewWorkspaceFingerprint = '';
+    let codeReviewHistoryRows = [];
+    let activeCodeReviewRecord = null;
+    let activeCodeReviewFindingId = '';
+    let codeReviewReturnFocus = null;
+
+    function codeReviewElement(tag, className = '', text = null) {
+      const node = document.createElement(tag);
+      if (className) node.className = className;
+      if (text !== null && text !== undefined) node.textContent = String(text);
+      return node;
+    }
+    function codeReviewFormatDate(value) {
+      const date = new Date(value || '');
+      return Number.isNaN(date.getTime()) ? 'Unknown date' : date.toLocaleString();
+    }
+    function codeReviewLocation(finding) {
+      if (!finding?.path) return 'Location not supplied';
+      const line = finding.lineStart ? `:${finding.lineStart}${finding.lineEnd && finding.lineEnd !== finding.lineStart ? `-${finding.lineEnd}` : ''}` : '';
+      return `${finding.path}${line}`;
+    }
+    function codeReviewPill(label, value = '') {
+      const pill = codeReviewElement('span', 'code-review-pill', label);
+      if (value) pill.dataset.severity = value;
+      return pill;
+    }
+    function renderCodeReviewHistory() {
+      codeReviewHistoryList.replaceChildren();
+      $('#codeReviewHistoryCount').textContent = String(codeReviewHistoryRows.length);
+      if (!codeReviewHistoryRows.length) {
+        codeReviewHistoryList.append(codeReviewElement('p', 'code-review-empty', 'No saved reviews for this project yet.'));
+        return;
+      }
+      for (const review of codeReviewHistoryRows) {
+        const button = codeReviewElement('button', 'code-review-history-item');
+        button.type = 'button'; button.dataset.reviewId = review.id;
+        button.setAttribute('aria-current', String(activeCodeReviewRecord?.id === review.id));
+        button.append(
+          codeReviewElement('strong', '', review.summary || 'Code Review'),
+          codeReviewElement('span', '', `${review.branch || 'unknown branch'} · ${review.findings?.length || 0} findings`),
+          codeReviewElement('span', '', codeReviewFormatDate(review.createdAt))
+        );
+        codeReviewHistoryList.append(button);
+      }
+    }
+    function renderCodeReviewFindingDetail(finding) {
+      const detail = $('#codeReviewFindingDetail');
+      detail.replaceChildren();
+      if (!finding) {
+        detail.append(codeReviewElement('p', 'code-review-empty', 'Select a finding to inspect its evidence and recommendation.'));
+        return;
+      }
+      const heading = codeReviewElement('div', 'code-review-finding-title');
+      heading.append(codeReviewElement('span', '', finding.title || 'Untitled finding'), codeReviewPill(String(finding.severity || 'medium').toUpperCase(), finding.severity));
+      detail.append(heading, codeReviewElement('p', 'code-review-muted', codeReviewLocation(finding)));
+      detail.append(codeReviewElement('h5', '', 'Finding'), codeReviewElement('p', '', finding.claim || 'No claim supplied.'));
+      if (finding.impact) detail.append(codeReviewElement('h5', '', 'Potential impact'), codeReviewElement('p', '', finding.impact));
+      if (finding.recommendation) detail.append(codeReviewElement('h5', '', 'Suggested action'), codeReviewElement('p', '', finding.recommendation));
+      detail.append(codeReviewElement('h5', '', 'Assessment and evidence'));
+      const verification = finding.verification || {};
+      const state = codeReviewElement('p', 'code-review-muted', `Claim: ${verification.claimStatus || 'unverified'} · Rule: ${verification.ruleStatus || 'unverified'} · Evidence: ${verification.evidenceStatus || 'not assessed'}`);
+      detail.append(state, codeReviewElement('p', 'code-review-muted', verification.note || 'Evidence matching does not prove the natural-language claim.'));
+      if (finding.evidence?.length) {
+        for (const evidence of finding.evidence) {
+          const box = codeReviewElement('div', 'code-review-evidence');
+          box.append(codeReviewElement('code', '', `${evidence.path}${evidence.lineStart ? `:${evidence.lineStart}${evidence.lineEnd && evidence.lineEnd !== evidence.lineStart ? `-${evidence.lineEnd}` : ''}` : ''}`));
+          if (evidence.quote) box.append(codeReviewElement('blockquote', '', evidence.quote));
+          detail.append(box);
+        }
+      } else detail.append(codeReviewElement('p', 'code-review-muted', 'No source evidence was supplied for this finding.'));
+    }
+    function renderCodeReviewFindings() {
+      const list = $('#codeReviewFindingList');
+      list.replaceChildren();
+      if (!activeCodeReviewRecord) return;
+      const severity = $('#codeReviewSeverityFilter').value;
+      const evidence = $('#codeReviewEvidenceFilter').value;
+      const query = $('#codeReviewSearch').value.trim().toLowerCase();
+      const findings = activeCodeReviewRecord.findings || [];
+      const filtered = findings.filter(item => {
+        if (severity !== 'all' && item.severity !== severity) return false;
+        if (evidence !== 'all' && item.verification?.evidenceStatus !== evidence) return false;
+        const text = `${item.title || ''} ${item.claim || ''} ${item.path || ''} ${item.category || ''}`.toLowerCase();
+        return !query || text.includes(query);
+      });
+      $('#codeReviewFindingCount').textContent = `${filtered.length} / ${findings.length}`;
+      for (const finding of filtered) {
+        const button = codeReviewElement('button', 'code-review-finding-item');
+        button.type = 'button'; button.dataset.findingId = finding.id;
+        button.setAttribute('aria-current', String(activeCodeReviewFindingId === finding.id));
+        const top = codeReviewElement('div', 'code-review-finding-title');
+        top.append(codeReviewElement('span', '', finding.title || 'Untitled finding'), codeReviewPill(String(finding.severity || 'medium').toUpperCase(), finding.severity));
+        button.append(top, codeReviewElement('span', 'code-review-finding-location', codeReviewLocation(finding)), codeReviewElement('span', 'code-review-finding-meta', `Evidence: ${finding.verification?.evidenceStatus || 'not assessed'} · Claim: unverified`));
+        list.append(button);
+      }
+      const selected = filtered.find(item => item.id === activeCodeReviewFindingId) || filtered[0] || null;
+      activeCodeReviewFindingId = selected?.id || '';
+      renderCodeReviewFindingDetail(selected);
+      for (const button of list.querySelectorAll('[data-finding-id]')) button.setAttribute('aria-current', String(button.dataset.findingId === activeCodeReviewFindingId));
+      if (!filtered.length) list.append(codeReviewElement('p', 'code-review-empty', findings.length ? 'No findings match these filters.' : 'No findings were submitted for this review.'));
+    }
+    function renderCodeReviewRecord(review) {
+      activeCodeReviewRecord = review;
+      activeCodeReviewFindingId = '';
+      $('#codeReviewEmptyState').hidden = !!review;
+      $('#codeReviewResults').hidden = !review;
+      if (!review) { renderCodeReviewHistory(); return; }
+      $('#codeReviewBranch').textContent = `${review.workspace || 'Project'} · ${review.branch || 'unknown branch'} · ${codeReviewFormatDate(review.createdAt)}`;
+      $('#codeReviewSummaryTitle').textContent = `${String(review.assessment || 'concerns').toUpperCase()} · ${review.findings?.length || 0} finding(s)`;
+      $('#codeReviewSummaryText').textContent = review.summary || 'No review summary was supplied.';
+      const severity = review.severityCounts || {};
+      const verification = review.verificationCounts || {};
+      const metrics = $('#codeReviewMetrics'); metrics.replaceChildren();
+      const metricRows = [
+        ['Files changed', review.changedFiles?.length || 0],
+        ['Critical / high', (severity.critical || 0) + (severity.high || 0)],
+        ['Total findings', review.findings?.length || 0],
+        ['Evidence references matched', verification.evidenceMatched || 0]
+      ];
+      for (const [label, value] of metricRows) {
+        const card = codeReviewElement('div', 'code-review-metric');
+        card.append(codeReviewElement('strong', '', value), codeReviewElement('span', '', label)); metrics.append(card);
+      }
+      $('#codeReviewCaveat').textContent = `AI claims verified: ${verification.claimsVerified || 0}. Claims unverified: ${verification.claimsUnverified ?? review.findings?.length ?? 0}. Evidence matching checks references, not whether a claim is true.`;
+      const testRoot = $('#codeReviewTestRecommendations');
+      testRoot.replaceChildren(codeReviewElement('div', 'code-review-section-head', 'Recommended validation'));
+      const recommendations = Array.isArray(review.testRecommendations) ? review.testRecommendations : [];
+      if (!recommendations.length) testRoot.append(codeReviewElement('p', 'code-review-empty', 'No test recommendations were captured.'));
+      else for (const item of recommendations) {
+        const row = codeReviewElement('div', 'code-review-test-item');
+        row.append(codeReviewElement('strong', '', item.name || item.targetId || 'Validation target'), codeReviewElement('span', '', `${item.kind || 'test'} · ${item.confidence || 'unknown confidence'} · ${item.reason || item.source || 'Relevant to this change set.'}`));
+        testRoot.append(row);
+      }
+      const limitations = $('#codeReviewLimitations'); limitations.replaceChildren();
+      for (const item of review.limitations || []) limitations.append(codeReviewElement('li', '', item));
+      if (!review.limitations?.length) limitations.append(codeReviewElement('li', '', 'No additional limitations were recorded.'));
+      renderCodeReviewHistory();
+      renderCodeReviewFindings();
+    }
+    async function refreshCodeReviewHistory(preferredReviewId = '') {
+      if (!agentDirectoryHandle) throw new Error('Select a project workspace before opening Code Review.');
+      const identity = await projectDevelopmentEnsureIdentity();
+      if (!identity?.available) throw new Error(identity?.reason || 'The selected workspace identity is unavailable.');
+      codeReviewWorkspaceFingerprint = identity.key;
+      const stored = await workspaceDbAction('readonly', 'get', undefined, `runmind.project-code-reviews.v1.${identity.key}`);
+      codeReviewHistoryRows = (Array.isArray(stored) ? stored : []).slice(0, 20);
+      const selected = codeReviewHistoryRows.find(item => item.id === preferredReviewId)
+        || codeReviewHistoryRows.find(item => item.id === activeCodeReviewRecord?.id)
+        || codeReviewHistoryRows[0] || null;
+      renderCodeReviewRecord(selected);
+      return selected;
+    }
+    async function openCodeReviewWorkspace() {
+      codeReviewReturnFocus = document.activeElement;
+      codeReviewWorkspace.hidden = false;
+      $('#codeReviewStatus').dataset.state = 'idle';
+      $('#codeReviewStatus').textContent = agentDirectoryHandle ? 'Loading local review history…' : 'Select a project workspace to start a review.';
+      codeReviewWorkspace.querySelector('.code-review-dialog').focus();
+      try {
+        if (!agentDirectoryHandle) { codeReviewHistoryRows = []; renderCodeReviewRecord(null); return; }
+        await refreshCodeReviewHistory();
+        $('#codeReviewStatus').textContent = codeReviewHistoryRows.length ? 'Local review history loaded. Start a new read-only review or inspect a previous result.' : 'Ready. Start a read-only review of the current Git working tree.';
+      } catch (error) {
+        $('#codeReviewStatus').dataset.state = 'error';
+        $('#codeReviewStatus').textContent = `Could not load Code Review history: ${error?.message || error}`;
+        renderCodeReviewRecord(null);
+      }
+    }
+    function closeCodeReviewWorkspace() {
+      codeReviewWorkspace.hidden = true;
+      if (codeReviewReturnFocus?.isConnected) codeReviewReturnFocus.focus();
+      codeReviewReturnFocus = null;
+    }
+    function startCodeReviewFromWorkspace() {
+      if (!agentDirectoryHandle) { showToast('Select a project workspace before starting Code Review.'); return; }
+      if (activeController) { showToast('Wait for the current Agent request to finish before starting Code Review.'); return; }
+      promptInput.value = "Run the developer workflow 'review-changes'. Review the current local working tree. First load and follow the workflow instructions, then inspect the changes, save the review, and present evidence and limitations. Do not execute tests or modify files.";
+      promptInput.dispatchEvent(new Event('input', { bubbles: true }));
+      closeCodeReviewWorkspace();
+      sendButton.click();
+    }
+
+    $('#codeReviewOpenButton').addEventListener('click', () => { void openCodeReviewWorkspace(); });
+    $('#codeReviewCloseButton').addEventListener('click', closeCodeReviewWorkspace);
+    $('#codeReviewStartButton').addEventListener('click', startCodeReviewFromWorkspace);
+    $('#codeReviewEmptyStartButton').addEventListener('click', startCodeReviewFromWorkspace);
+    codeReviewWorkspace.addEventListener('click', event => { if (event.target === codeReviewWorkspace) closeCodeReviewWorkspace(); });
+    codeReviewHistoryList.addEventListener('click', event => {
+      const button = event.target.closest('[data-review-id]');
+      if (!button) return;
+      const review = codeReviewHistoryRows.find(item => item.id === button.dataset.reviewId);
+      if (review) renderCodeReviewRecord(review);
+    });
+    $('#codeReviewFindingList').addEventListener('click', event => {
+      const button = event.target.closest('[data-finding-id]');
+      if (!button || !activeCodeReviewRecord) return;
+      const finding = activeCodeReviewRecord.findings?.find(item => item.id === button.dataset.findingId);
+      if (!finding) return;
+      activeCodeReviewFindingId = finding.id; renderCodeReviewFindings();
+    });
+    for (const id of ['codeReviewSeverityFilter', 'codeReviewEvidenceFilter']) $(`#${id}`).addEventListener('change', renderCodeReviewFindings);
+    $('#codeReviewSearch').addEventListener('input', renderCodeReviewFindings);
+    $('#codeReviewExportButton').addEventListener('click', () => {
+      if (!activeCodeReviewRecord) return;
+      downloadFile(`RunMind-Code-Review-${filenameSafe(activeCodeReviewRecord.branch || 'review')}.md`, RunMindCodeReview.toMarkdown(activeCodeReviewRecord), 'text/markdown;charset=utf-8');
+    });
+    $('#codeReviewAskButton').addEventListener('click', () => {
+      if (!activeCodeReviewRecord || activeController) { if (activeController) showToast('Wait for the current Agent request to finish.'); return; }
+      promptInput.value = `Discuss this saved RunMind Code Review without modifying files. Review ID: ${activeCodeReviewRecord.id}\nSummary: ${activeCodeReviewRecord.summary}\nFindings:\n${(activeCodeReviewRecord.findings || []).map(item => `- [${item.severity}] ${item.title} at ${item.path || 'unknown'}${item.lineStart ? `:${item.lineStart}` : ''}: ${item.claim} (claim status: ${item.verification?.claimStatus || 'unverified'}; evidence: ${item.verification?.evidenceStatus || 'not assessed'})`).join('\n') || '(no findings)'}\nExplain the findings, distinguish hypotheses from verified rule/evidence checks, and identify useful next steps.`;
+      promptInput.dispatchEvent(new Event('input', { bubbles: true })); closeCodeReviewWorkspace(); sendButton.click();
+    });
+    document.addEventListener('runmind:code-review-updated', async event => {
+      if (codeReviewWorkspace.hidden || event.detail?.workspaceFingerprint !== codeReviewWorkspaceFingerprint) return;
+      try {
+        await refreshCodeReviewHistory(event.detail.review?.id || '');
+        $('#codeReviewStatus').dataset.state = 'success';
+        $('#codeReviewStatus').textContent = 'Review saved to this project’s local history.';
+      } catch (error) {
+        $('#codeReviewStatus').dataset.state = 'error';
+        $('#codeReviewStatus').textContent = `Review saved, but history could not be refreshed: ${error?.message || error}`;
+      }
+    });
+    document.addEventListener('keydown', event => {
+      if (codeReviewWorkspace.hidden) return;
+      if (event.key === 'Escape') { event.preventDefault(); closeCodeReviewWorkspace(); return; }
+      if (event.key !== 'Tab') return;
+      const focusable = [...codeReviewWorkspace.querySelectorAll('button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])')]
+        .filter(node => node.getClientRects().length > 0 && node.getAttribute('aria-hidden') !== 'true');
+      if (!focusable.length) { event.preventDefault(); codeReviewWorkspace.querySelector('.code-review-dialog').focus(); return; }
+      const first = focusable[0]; const last = focusable[focusable.length - 1];
+      if (event.shiftKey && (document.activeElement === first || document.activeElement === codeReviewWorkspace.querySelector('.code-review-dialog'))) { event.preventDefault(); last.focus(); }
+      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+    });
+
     void refreshProjectIndexStatus();
     void refreshDeveloperWorkflowList();
     $('#agentSaveSettings').addEventListener('click', saveAgentSettings);
