@@ -32,7 +32,7 @@ It is designed to work with local model servers such as **Ollama** and **LM Stud
 
 | Area | What RunMind provides |
 |---|---|
-| **Project-aware Agent** | Workspace indexing, project understanding, bounded file operations, Git-aware review, change-impact analysis, checkpoints and recovery review. |
+| **Project-aware Agent** | Workspace indexing, ranked project context, diagnostic verification, change-aware build/test recommendations, bounded file operations, Git-aware review, change-impact analysis, checkpoints and recovery review. |
 | **Deep Research** | Research plans, SearXNG search, source retrieval, evidence excerpts, model-assisted claim/source assessment and Markdown export. |
 | **Developer workflows** | Node.js debugging/profiling, Playwright browser workflows, API/OpenAPI testing, development-server management and SQLite inspection. |
 | **Windows System Manager** | Permission-controlled application, process, service, task, event, network, storage, security and container operations. |
@@ -77,7 +77,7 @@ Runner does not expose workspace access, file attachments, developer tools, MCP,
 
 ### Project-aware Agent
 
-Select a local workspace and ask the Agent to inspect and work with project context. Available workflows include project understanding and diagnostics, Git review, bounded file operations, development intelligence, and the **Change Impact Explorer**.
+Select a local workspace and ask the Agent to inspect and work with project context. Available workflows include project understanding and diagnostics, evidence verification, Build & Test Intelligence, Git review, bounded file operations, development intelligence, and the **Change Impact Explorer**.
 
 Change Impact Explorer correlates Git changes with supported symbols, imports, reverse dependencies, local asset references, candidate tests and available coverage evidence. Its risk and confidence output is evidence-based and heuristic: it cannot discover every runtime dependency, execute the suggested tests, or prove that a change is safe. Review its evidence and limitations in the [Change Impact Explorer guide](./docs/product/CHANGE-IMPACT-EXPLORER-V2.md).
 

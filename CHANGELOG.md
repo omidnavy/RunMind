@@ -20,6 +20,10 @@
 - Surface file/manifest-level truncation as `index-truncated` and skip malformed-JSON conclusions when the manifest text itself is marked truncated.
 - Register every currently emitted Project Diagnostics rule with a deterministic verifier and add regression coverage for unsupported claims, incomplete indexes, truncated evidence, mismatched quotes, traversal paths, explicit omitted-item counts, and rule-registry drift.
 - Document verification semantics, supported rules, safety boundaries, and remaining Windows acceptance in `docs/project/PHASE-2-INDEPENDENT-VERIFICATION.md`.
+- Add Phase 3 Build & Test Intelligence on the existing project topology: scoped target catalogs, changed-file and CI-workflow recommendations, monorepo-aware package selection, and cross-ecosystem test-file candidates with explicit confidence.
+- Add `project_run_build_test_target`, which accepts only a current indexed target ID, refreshes the index before execution, uses fixed reviewed invocation plans, and always requires fresh approval through the existing native process bridge. CMake placeholders, ambiguous Go workspaces, missing Gradle wrappers, and unregistered executors remain recommendation-only.
+- Report native 512-KB-per-stream capture limits and ChatWindow stdout/stderr response limits with explicit omitted-character counts; retain only redacted run summaries in local project memory.
+- Document supported executors, recommendation scope, CI/test discovery limitations, approval risks, and Windows acceptance in `docs/project/PHASE-3-BUILD-TEST-INTELLIGENCE.md`.
 
 This file records product-level milestones, not every implementation patch. Detailed historical entries are retained in [the archived changelog](docs/archive/historical-changelog/CHANGELOG-DETAILED-HISTORY.md).
 

@@ -1231,23 +1231,83 @@ Expected SHA-256: ${String(args.sha256 || '(not supplied)')}`, risky: true, perm
         case 'project_build_test_intelligence': {
           if (!agentDirectoryHandle) throw new Error('No task folder selected.');
           await projectDevelopmentEnsureIdentity(signal);
-          const index = await loadProjectIndex() || await buildProjectIndex({ force: false, signal });
-          if (!index) throw new Error('Project index could not be loaded or built.');
+          // Refresh incrementally before making recommendations so target IDs and declared commands reflect the current workspace.
+          await buildProjectIndex({ force: false, signal });
+          const index = await loadProjectIndex();
+          if (!index) throw new Error('The project index could not be refreshed for build/test analysis.');
           const report = projectDevelopmentBuildTestAnalysis(index, projectDevelopmentLoadMemory(), Array.isArray(args.ci_results) ? args.ci_results : []);
-          let currentChanges = null;
-          try {
-            const gitReadApproved = await requireAgentApproval({ title: 'Read Git status for build/test correlation?', subtitle: 'Git read-only · optional failure investigation context', detail: 'Reads the current branch, staged/unstaged diff and changed paths only. It does not modify Git data.', risky: false, permissionCategory: 'gitRead' }, signal);
-            if (gitReadApproved) {
-              const snapshot = await callAgentHost('git.run', { action: 'review_snapshot', contextId: workspaceContext.id }, signal, 45000);
-              if (snapshot?.success) {
-                const review = projectDevelopmentAnalyzeGitSnapshot(index, snapshot);
-                currentChanges = { branch: review.branch, changedPaths: review.changedPaths, affectedTests: review.testImpact?.tests || [],
-                  note: 'These are current working-tree changes alongside recorded run failures. They indicate possible investigation relationships, not proof that a change caused a failure.' };
+          const explicitChangedPaths = Array.isArray(args.changed_paths) ? args.changed_paths.slice(0, 1000) : [];
+          let currentChanges = explicitChangedPaths.length ? { branch: null, changedPaths: explicitChangedPaths, affectedTests: [], source: 'user-supplied-paths' } : null;
+          if (!explicitChangedPaths.length && args.include_git_changes !== false) {
+            try {
+              const gitReadApproved = await requireAgentApproval({ title: 'Read Git status for build/test recommendations?', subtitle: 'Git read-only · changed-file discovery', detail: 'Reads the current branch, staged/unstaged diff and changed paths only. It does not modify Git data.', risky: false, permissionCategory: 'gitRead' }, signal);
+              if (gitReadApproved) {
+                const snapshot = await callAgentHost('git.run', { action: 'review_snapshot', contextId: workspaceContext.id }, signal, 45000);
+                if (snapshot?.success) {
+                  const review = projectDevelopmentAnalyzeGitSnapshot(index, snapshot);
+                  currentChanges = { branch: review.branch, changedPaths: review.changedPaths, affectedTests: review.testImpact?.tests || [], source: 'git-working-tree',
+                    note: 'These are current working-tree changes alongside recorded run failures. They indicate possible investigation relationships, not proof that a change caused a failure.' };
+                }
               }
+            } catch (error) {
+              if (signal?.aborted || error?.name === 'AbortError') throw error;
+              // Static target inventory remains useful without a Git repository or Git-read approval.
             }
-          } catch (_) { /* Build/test analysis remains useful without a Git repository or Git-read approval. */ }
+          }
+          const changePaths = Array.isArray(currentChanges?.changedPaths) ? currentChanges.changedPaths : [];
+          const recommendations = projectDevelopmentRecommendBuildTestTargets(index, changePaths);
+          if (currentChanges) currentChanges.affectedTests = recommendations.recommendations?.affectedTestFiles || currentChanges.affectedTests || [];
           const failedRuns = report.history.commands.filter(item => item.failureCount > 0).map(item => ({ command: item.command, failures: item.failureCount, flaky: item.flaky, environmentOutcomeDiffers: item.environmentOutcomeDiffers, environmentSignal: item.environmentSignal, currentAffectedTests: currentChanges?.affectedTests || [] })).slice(0, 30);
-          return { ...report, currentChanges, failureChangeCorrelation: failedRuns, failureCorrelationNote: 'Current changes are not temporally tied to each historical run; correlation is a lead for investigation, not causation.' };
+          return { ...report, currentChanges, recommendations, failureChangeCorrelation: failedRuns, failureCorrelationNote: 'Current changes are not temporally tied to each historical run; correlation is a lead for investigation, not causation.' };
+        }
+        case 'project_run_build_test_target': {
+          if (!agentDirectoryHandle) throw new Error('No task folder selected.');
+          await buildProjectIndex({ force: false, signal });
+          const index = await loadProjectIndex();
+          if (!index) throw new Error('Build or refresh Project Understanding before running a target.');
+          const target = projectDevelopmentResolveBuildTarget(index, args.target_id);
+          const timeout = Math.max(1, Math.min(900, Number(args.timeout_seconds) || 300));
+          const identity = await projectDevelopmentEnsureIdentity(signal);
+          if (!identity?.available) throw new Error(identity?.reason || 'Select the same native workspace before running build/test targets.');
+          if (target.execution.strategy === 'package-script') {
+            return await executeAgentToolInternal('project_run_script', { package_path: target.execution.packagePath, script: target.execution.script, timeout_seconds: timeout }, signal, assistantMessage, taskContext);
+          }
+          if (target.execution.strategy !== 'native-argv') throw new Error('This target has no approved fixed executor.');
+          const commandPreview = target.execution.commandPreview;
+          const detail = `Project target: ${target.name}
+Type: ${target.kind}
+Ecosystem: ${target.ecosystem}
+Source: ${target.source}
+Working directory: ${target.execution.workingDirectory || '(workspace root)'}
+Command: ${commandPreview}
+Timeout: ${timeout} seconds
+
+${target.execution.riskNote || 'This target executes project-defined build or test behavior.'}
+
+RunMind invokes a fixed executable and argument list; it does not accept a free-form shell command. The target may write build artifacts, run project code, access the network or download dependencies through its own build tool. RunMind will not install or update dependencies itself. Fresh approval is required for every execution.`;
+          const approved = await requireAgentApproval({ title: `Run ${target.kind} target '${target.name}'?`, subtitle: `${target.ecosystem} · ${target.confidence} discovery`, detail, risky: true, alwaysAsk: true }, signal);
+          if (!approved) return { cancelled: true, executed: false, target: { id: target.id, name: target.name, kind: target.kind, source: target.source } };
+          const started = Date.now();
+          const script = projectDevelopmentBuildTargetPowerShellScript(target);
+          const native = await callAgentHost('process.powershell', { script, working_directory: target.execution.workingDirectory || '', timeout_seconds: timeout, contextId: workspaceContext.id }, signal, timeout * 1000 + 15000);
+          const rawStdout = String(native?.stdout || '');
+          const rawStderr = String(native?.stderr || '');
+          const stdout = rawStdout.slice(0, 30000);
+          const stderr = rawStderr.slice(0, 12000);
+          const stdoutTruncated = rawStdout.length > stdout.length;
+          const stderrTruncated = rawStderr.length > stderr.length;
+          const output = `${rawStdout}\n${rawStderr}`.trim();
+          const excerpt = output.split(/\r?\n/).filter(line => /(?:test|pass|fail|error|exception|warning|built|compiled|skipped)/i.test(line)).slice(-10).join('\n') || output.slice(-600);
+          const exitCode = Number.isFinite(Number(native?.exitCode)) ? Number(native.exitCode) : null;
+          const success = exitCode === 0;
+          const environmentLine = output.split(/\r?\n/).find(line => line.startsWith('[RunMind Environment]')) || '';
+          const environment = Object.fromEntries([...environmentLine.matchAll(/(node|packageManager|packageManagerVersion|os|powershell)=([^;]+)/g)].map(match => [match[1], match[2].trim().slice(0, 100)]));
+          projectDevelopmentRecordRun({ kind: target.kind, command: commandPreview, scriptName: target.name, success, exitCode, durationMs: Date.now() - started, excerpt,
+            failureSignature: projectDevelopmentRedact(native?.stderr || native?.stdout || '', 2000).toLowerCase().replace(/\d+/g, '#').slice(0, 200), environment });
+          return { executed: true, success, exitCode, durationMs: Date.now() - started, target: { id: target.id, name: target.name, kind: target.kind, ecosystem: target.ecosystem, source: target.source, confidence: target.confidence }, command: commandPreview, workingDirectory: target.execution.workingDirectory || '', environment, stdout, stderr,
+            outputTruncated: native?.outputTruncated === true || stdoutTruncated || stderrTruncated,
+            outputLimits: { nativeCaptureCharactersPerStream: 512 * 1024, stdoutReturnedCharacters: stdout.length, stderrReturnedCharacters: stderr.length, stdoutOmittedCharacters: Math.max(0, rawStdout.length - stdout.length), stderrOmittedCharacters: Math.max(0, rawStderr.length - stderr.length), nativeCaptureTruncated: native?.outputTruncated === true, chatWindowOutputTruncated: stdoutTruncated || stderrTruncated },
+            historyRecorded: true, note: 'Exit code 0 confirms command completion, not application correctness or complete test coverage. Inspect the reported test counts and failures. Output truncation is explicitly reported; the complete process log may not be present in this response.' };
         }
         case 'project_dependency_health': {
           if (!agentDirectoryHandle) throw new Error('No task folder selected.');
@@ -1318,16 +1378,18 @@ RunMind will only query executable availability and version output. It will not 
           if (!agentDirectoryHandle) throw new Error('No task folder selected.');
           const index = await loadProjectIndex() || await buildProjectIndex({ force: false, signal });
           if (!index) throw new Error('Project index could not be loaded or built.');
-          const requestedPackagePath = String(args.package_path || '').replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+          const rawPackagePath = String(args.package_path || '').replace(/\\/g, '/');
+          if (rawPackagePath.startsWith('/') || /^[A-Za-z]:/.test(rawPackagePath) || rawPackagePath.split('/').some(part => part === '..' || part === '.')) throw new Error('package_path must be a normalized workspace-relative directory.');
+          const requestedPackagePath = rawPackagePath.replace(/^\.\//, '').replace(/\/+$/g, '');
           const packageRelativePath = requestedPackagePath ? `${requestedPackagePath}/package.json` : 'package.json';
-          if (requestedPackagePath.split('/').some(part => part === '..' || part === '.')) throw new Error('package_path must remain inside the selected workspace.');
           const packageRecord = projectDevelopmentPackageRecords(index).find(item => item.path.toLowerCase() === packageRelativePath.toLowerCase() && item.data);
           if (!packageRecord) throw new Error(`No valid ${packageRelativePath} was found in the project index.`);
           const scriptName = String(args.script || '').trim();
           if (!/^[A-Za-z0-9:_-]{1,100}$/.test(scriptName) || typeof packageRecord.data.scripts?.[scriptName] !== 'string') throw new Error(`'${scriptName}' is not a declared package.json script.`);
-          const packageManager = String(packageRecord.data.packageManager || index.toolchains?.packageManager || (index.toolchains?.lockfiles?.some(item => item.file === 'package-lock.json') ? 'npm' : '')).split('@')[0].toLowerCase();
+          const packageManagerInfo = projectDevelopmentPackageManager(index, requestedPackagePath, packageRecord.data);
+          const packageManager = packageManagerInfo.manager;
           const executable = { npm: 'npm.cmd', pnpm: 'pnpm.cmd', yarn: 'yarn.cmd', bun: 'bun.exe' }[packageManager];
-          if (!executable) throw new Error('The package manager is ambiguous or unsupported. Declare packageManager or provide one unambiguous lockfile before running scripts.');
+          if (!packageManagerInfo.supported || !executable) throw new Error(packageManagerInfo.reason || 'The package manager is ambiguous or unsupported.');
           const scriptEvidence = `${scriptName} ${packageRecord.data.scripts[scriptName]}`;
           const category = /test|spec|vitest|jest|mocha|playwright|tap/i.test(scriptEvidence) ? 'test' : /build|bundle|compile|tsc|vite|webpack|rollup|esbuild/i.test(scriptEvidence) ? 'build' : /lint|eslint|prettier|format|typecheck|check/i.test(scriptEvidence) ? 'quality' : 'other';
           const commandName = executable.replace(/'/g, "''");
@@ -1346,7 +1408,13 @@ The script may execute arbitrary project lifecycle/build/test code and may write
           const started = Date.now();
           const runScript = `$ErrorActionPreference = 'Continue'\n$nodeVersion = if (Get-Command node -ErrorAction SilentlyContinue) { (& node --version 2>&1 | Out-String).Trim() } else { 'not-found' }\n$managerVersion = if (Get-Command '${commandName}' -ErrorAction SilentlyContinue) { (& '${commandName}' --version 2>&1 | Out-String).Trim() } else { 'not-found' }\n$osVersion = [Environment]::OSVersion.VersionString\n$powerShellVersion = [string]$PSVersionTable.PSVersion\nWrite-Output ('[RunMind Environment] node={0}; packageManager=${packageManager}; packageManagerVersion={1}; os={2}; powershell={3}' -f $nodeVersion.Replace([char]13,' ').Replace([char]10,' '), $managerVersion.Replace([char]13,' ').Replace([char]10,' '), $osVersion, $powerShellVersion)\n${runArguments}\nexit $LASTEXITCODE`;
           const native = await callAgentHost('process.powershell', { script: runScript, working_directory: packageDirectory, timeout_seconds: timeout, contextId: workspaceContext.id }, signal, timeout * 1000 + 15000);
-          const output = `${native?.stdout || ''}\n${native?.stderr || ''}`.trim();
+          const rawStdout = String(native?.stdout || '');
+          const rawStderr = String(native?.stderr || '');
+          const stdout = rawStdout.slice(0, 30000);
+          const stderr = rawStderr.slice(0, 12000);
+          const stdoutTruncated = rawStdout.length > stdout.length;
+          const stderrTruncated = rawStderr.length > stderr.length;
+          const output = `${rawStdout}\n${rawStderr}`.trim();
           const excerpt = output.split(/\r?\n/).filter(line => /(?:test|pass|fail|error|exception|warning|built|compiled|vulnerab)/i.test(line)).slice(-8).join('\n') || output.slice(-500);
           const environmentLine = output.split(/\r?\n/).find(line => line.startsWith('[RunMind Environment]')) || '';
           const environment = Object.fromEntries([...environmentLine.matchAll(/(node|packageManager|packageManagerVersion|os|powershell)=([^;]+)/g)].map(match => [match[1], match[2].trim().slice(0, 100)]));
@@ -1355,7 +1423,10 @@ The script may execute arbitrary project lifecycle/build/test code and may write
             await projectDevelopmentEnsureIdentity(signal);
             projectDevelopmentRecordRun({ kind: category, command: `${packageManager} run ${scriptName}`, scriptName, success: Number(native?.exitCode) === 0, exitCode: native?.exitCode, durationMs: Date.now() - started, excerpt, failureSignature: normalizedFailure, environment });
           }
-          return { package: packageRelativePath, packageManager, script: scriptName, declaredCommand: String(packageRecord.data.scripts[scriptName]).slice(0, 700), executed: true, exitCode: native?.exitCode ?? null, success: Number(native?.exitCode) === 0, durationMs: Date.now() - started, environment, stdout: String(native?.stdout || '').slice(0, 30000), stderr: String(native?.stderr || '').slice(0, 12000), outputTruncated: native?.outputTruncated === true, historyRecorded: category !== 'other' && !!projectDevelopmentIdentity?.key };
+          return { package: packageRelativePath, packageManager, script: scriptName, declaredCommand: String(packageRecord.data.scripts[scriptName]).slice(0, 700), executed: true, exitCode: native?.exitCode ?? null, success: Number(native?.exitCode) === 0, durationMs: Date.now() - started, environment, stdout, stderr,
+            outputTruncated: native?.outputTruncated === true || stdoutTruncated || stderrTruncated,
+            outputLimits: { nativeCaptureCharactersPerStream: 512 * 1024, stdoutReturnedCharacters: stdout.length, stderrReturnedCharacters: stderr.length, stdoutOmittedCharacters: Math.max(0, rawStdout.length - stdout.length), stderrOmittedCharacters: Math.max(0, rawStderr.length - stderr.length), nativeCaptureTruncated: native?.outputTruncated === true, chatWindowOutputTruncated: stdoutTruncated || stderrTruncated },
+            historyRecorded: category !== 'other' && !!projectDevelopmentIdentity?.key };
         }
         case 'project_session_memory': {
           const identity = await projectDevelopmentEnsureIdentity(signal);

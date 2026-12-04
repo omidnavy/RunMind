@@ -30,9 +30,15 @@ Test Impact Analysis accepts explicit workspace-relative changed paths and follo
 
 Release Readiness checks static release hygiene: version metadata, changelog/README presence, CI configuration, test discovery, package-manager/lockfile consistency, build/test scripts, and diagnostic errors. Git cleanliness, live vulnerability results, builds/tests, signatures, SBOMs, package artifacts and publication are separate verification gates and are not claimed by static checks.
 
+## Build & Test Intelligence
+
+Phase 3 extends the same index with scoped build/test/quality target catalogs and change-aware recommendations. `project_build_test_intelligence` incrementally refreshes the index and can use explicit changed paths or approved Git status to recommend the most relevant project targets. JavaScript/TypeScript test impact reuses the existing reverse-import graph; other ecosystems receive project-level target recommendations and low-confidence conventional test-file candidates. A changed CI workflow can recommend only targets linked by the indexed workflow relation. Remote CI status is not queried.
+
+`project_run_build_test_target` accepts only an exact target ID from the current catalog, refreshes and resolves it again, and always requires fresh approval. Supported fixed executors cover declared Node package scripts, .NET projects/solutions, Go `go.mod` modules, Cargo, Python `pyproject.toml`, Maven, Gradle with an indexed Windows wrapper, and simple Make targets. CMake placeholders, ambiguous Go workspaces, absent Gradle wrappers, and unknown executors remain recommendation-only. Native build/test operations may execute project code, modify build artifacts, use the network or download dependencies; approval does not sandbox them. Output capture/display limits are reported explicitly. See [Phase 3 — Build & Test Intelligence](../project/PHASE-3-BUILD-TEST-INTELLIGENCE.md) for all executor and coverage boundaries.
+
 ## Relationship to Build & Test and Debugging
 
-Project Diagnostics can identify which build/test commands are configured and whether prerequisites appear ready. Build & Test executes selected project commands only after displaying the command and receiving fresh approval. Debugging investigates runtime behavior using the relevant runtime debugger, logs, and reproduction steps.
+Project Diagnostics reports static configuration and readiness observations. Build & Test Intelligence recommends and—only after fresh approval—executes exact indexed targets. Debugging investigates runtime behavior using the relevant runtime debugger, logs, and reproduction steps.
 
 All three consume Project Understanding rather than duplicating its index or symbol graph.
 
