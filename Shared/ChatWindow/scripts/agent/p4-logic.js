@@ -163,10 +163,24 @@
       scanned: Number.isFinite(Number(projectInput.scanned)) ? Math.max(0, Math.min(100000, Math.floor(Number(projectInput.scanned)))) : null,
       truncated: projectInput.truncated === true || projectInput.topologyTruncated === true || projectInput.indexCoverage === 'partial-index',
       indexCoverage: clean(projectInput.indexCoverage || (projectInput.truncated ? 'partial-index' : 'bounded-index-scope'), 40),
+      evidenceFingerprint: /^[a-f0-9]{64}$/i.test(String(projectInput.evidenceFingerprint || '')) ? String(projectInput.evidenceFingerprint).toLowerCase() : '',
+      snapshotDigest: /^[a-f0-9]{64}$/i.test(String(projectInput.snapshotDigest || '')) ? String(projectInput.snapshotDigest).toLowerCase() : '',
+      snapshotHashStatus: ['complete','partial','unavailable'].includes(String(projectInput.snapshotHashStatus || '')) ? String(projectInput.snapshotHashStatus) : 'unavailable',
       retrieval: {
         strategy: clean(retrievalInput.strategy || '', 80),
         selectedPaths: Array.isArray(retrievalInput.selectedPaths) ? [...new Set(retrievalInput.selectedPaths.map(item => clean(item, 240)))].slice(0, 12) : [],
-        evidenceFiles: Array.isArray(retrievalInput.evidenceFiles) ? retrievalInput.evidenceFiles.slice(0, 12).map(item => ({ path: clean(item?.path, 240), size: Number.isFinite(Number(item?.size)) ? Math.max(0, Math.min(1073741824, Math.floor(Number(item.size)))) : 0, lastModified: Number.isFinite(Number(item?.lastModified)) ? Math.max(0, Math.min(9007199254740991, Math.floor(Number(item.lastModified)))) : 0, truncated: item?.truncated === true })) : [],
+        evidenceFiles: Array.isArray(retrievalInput.evidenceFiles) ? retrievalInput.evidenceFiles.slice(0, 12).map(item => ({
+          path: clean(item?.path, 240),
+          size: Number.isFinite(Number(item?.size)) ? Math.max(0, Math.min(1073741824, Math.floor(Number(item.size)))) : 0,
+          lastModified: Number.isFinite(Number(item?.lastModified)) ? Math.max(0, Math.min(9007199254740991, Math.floor(Number(item.lastModified)))) : 0,
+          truncated: item?.truncated === true,
+          contentSha256: /^[a-f0-9]{64}$/i.test(String(item?.contentSha256 || '')) ? String(item.contentSha256).toLowerCase() : '',
+          excerptSha256: /^[a-f0-9]{64}$/i.test(String(item?.excerptSha256 || '')) ? String(item.excerptSha256).toLowerCase() : '',
+          hashStatus: ['hashed','limit-exceeded','unavailable','changed-during-hash'].includes(String(item?.hashStatus || '')) ? String(item.hashStatus) : 'unavailable',
+          firstLine: Number.isInteger(Number(item?.firstLine)) ? Math.max(0, Math.min(100000000, Number(item.firstLine))) : 0,
+          lastLine: Number.isInteger(Number(item?.lastLine)) ? Math.max(0, Math.min(100000000, Number(item.lastLine))) : 0
+        })) : [],
+        evidenceComplete: retrievalInput.evidenceComplete === true,
         candidates: Number.isFinite(Number(retrievalInput.candidates)) ? Math.max(0, Math.min(100000, Math.floor(Number(retrievalInput.candidates)))) : 0,
         estimatedTokens: Number.isFinite(Number(retrievalInput.estimatedTokens)) ? Math.max(0, Math.min(10000, Math.floor(Number(retrievalInput.estimatedTokens)))) : 0,
         budgetTokens: Number.isFinite(Number(retrievalInput.budgetTokens)) ? Math.max(0, Math.min(10000, Math.floor(Number(retrievalInput.budgetTokens)))) : 0,
@@ -215,6 +229,32 @@
     return Object.freeze(snapshot);
   }
 
+  function compareExecutionSnapshots(previous, current) {
+    const before = normalizeExecutionSnapshot(previous);
+    const after = normalizeExecutionSnapshot(current);
+    if (!before || !after) return { comparable: false, unchanged: false, changedPaths: [], addedPaths: [], removedPaths: [], unavailablePaths: [], reason: 'snapshot-missing' };
+    const oldFiles = new Map((before.project?.retrieval?.evidenceFiles || []).map(item => [item.path.toLowerCase(), item]));
+    const newFiles = new Map((after.project?.retrieval?.evidenceFiles || []).map(item => [item.path.toLowerCase(), item]));
+    const changedPaths = [], addedPaths = [], removedPaths = [], unavailablePaths = [];
+    for (const [key, item] of newFiles) {
+      const old = oldFiles.get(key);
+      if (!old) { addedPaths.push(item.path); continue; }
+      if (!old.contentSha256 || !item.contentSha256 || old.hashStatus !== 'hashed' || item.hashStatus !== 'hashed') { unavailablePaths.push(item.path); continue; }
+      if (old.contentSha256 !== item.contentSha256) changedPaths.push(item.path);
+    }
+    for (const [key, item] of oldFiles) if (!newFiles.has(key)) removedPaths.push(item.path);
+    const providerChanged = before.provider !== after.provider || before.model !== after.model || before.connectionId !== after.connectionId || before.endpoint !== after.endpoint;
+    const indexChanged = before.project?.indexVersion !== after.project?.indexVersion || before.project?.updatedAt !== after.project?.updatedAt;
+    const comparable = unavailablePaths.length === 0 && before.project?.snapshotHashStatus === 'complete' && after.project?.snapshotHashStatus === 'complete';
+    return {
+      comparable,
+      unchanged: comparable && changedPaths.length === 0 && addedPaths.length === 0 && removedPaths.length === 0 && !providerChanged && !indexChanged,
+      changedPaths: changedPaths.slice(0, 30), addedPaths: addedPaths.slice(0, 30), removedPaths: removedPaths.slice(0, 30), unavailablePaths: unavailablePaths.slice(0, 30),
+      providerChanged, indexChanged,
+      reason: !comparable ? 'one-or-more-evidence-files-could-not-be-hashed' : providerChanged ? 'provider-or-model-changed' : indexChanged ? 'project-index-changed' : ''
+    };
+  }
+
   function normalizeCheckpoint(value) {
     if (!value || typeof value !== 'object') return null;
     const id = String(value.id || '');
@@ -231,6 +271,15 @@
       operationIds: Array.isArray(value.operationIds) ? [...new Set(value.operationIds.filter(item => /^[a-f0-9-]{36}$/i.test(String(item))))].slice(0, 60) : [],
       recoveryOperations: Array.isArray(value.recoveryOperations) ? value.recoveryOperations.slice(-60).map(item => ({ id: String(item?.id || '').slice(0, 80), name: redactText(item?.name || '', 100), status: redactText(item?.status || 'unknown', 40), error: redactText(item?.error || '', 350), resultPreview: redactText(item?.resultPreview || '', 350), startedAt: String(item?.startedAt || '').slice(0, 40), finishedAt: String(item?.finishedAt || '').slice(0, 40) })) : [],
       resumedFrom: /^[a-f0-9-]{36}$/i.test(String(value.resumedFrom || '')) ? String(value.resumedFrom) : '',
+      snapshotComparison: value.snapshotComparison && typeof value.snapshotComparison === 'object' ? {
+        comparable: value.snapshotComparison.comparable === true, unchanged: value.snapshotComparison.unchanged === true,
+        changedPaths: Array.isArray(value.snapshotComparison.changedPaths) ? value.snapshotComparison.changedPaths.slice(0, 30).map(item => redactText(item, 240)) : [],
+        addedPaths: Array.isArray(value.snapshotComparison.addedPaths) ? value.snapshotComparison.addedPaths.slice(0, 30).map(item => redactText(item, 240)) : [],
+        removedPaths: Array.isArray(value.snapshotComparison.removedPaths) ? value.snapshotComparison.removedPaths.slice(0, 30).map(item => redactText(item, 240)) : [],
+        unavailablePaths: Array.isArray(value.snapshotComparison.unavailablePaths) ? value.snapshotComparison.unavailablePaths.slice(0, 30).map(item => redactText(item, 240)) : [],
+        providerChanged: value.snapshotComparison.providerChanged === true, indexChanged: value.snapshotComparison.indexChanged === true,
+        reason: redactText(value.snapshotComparison.reason || '', 120)
+      } : null,
       executionSnapshot: normalizeExecutionSnapshot(value.executionSnapshot),
       createdAt: String(value.createdAt || '').slice(0, 40),
       updatedAt: String(value.updatedAt || '').slice(0, 40),
@@ -238,5 +287,5 @@
     };
   }
 
-  root.RunMindP4 = Object.freeze({ redactText, compactValue, collectPaginationMetadata, summarizeToolResultForContext, planToolBatchExecution, normalizeExecutionSnapshot, createExecutionSnapshot, normalizeCheckpoint, toolResultLimits: TOOL_RESULT_LIMITS });
+  root.RunMindP4 = Object.freeze({ redactText, compactValue, collectPaginationMetadata, summarizeToolResultForContext, planToolBatchExecution, normalizeExecutionSnapshot, createExecutionSnapshot, compareExecutionSnapshots, normalizeCheckpoint, toolResultLimits: TOOL_RESULT_LIMITS });
 })(globalThis);

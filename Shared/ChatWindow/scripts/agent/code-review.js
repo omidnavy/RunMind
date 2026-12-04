@@ -1,7 +1,7 @@
 (function (root) {
   'use strict';
 
-  const VERSION = 1;
+  const VERSION = 2;
   const MAX_FINDINGS = 50;
   const MAX_EVIDENCE = 12;
   const MAX_REVIEWS = 20;
@@ -85,6 +85,42 @@
       || String(a.path).localeCompare(String(b.path)) || (a.lineStart || 0) - (b.lineStart || 0) || a.title.localeCompare(b.title));
   }
 
+
+  async function sha256Json(value) {
+    if (!globalThis.crypto?.subtle) throw new Error('SHA-256 is unavailable in this runtime; review snapshot resumability cannot be established.');
+    const bytes = new TextEncoder().encode(JSON.stringify(value));
+    const digest = await crypto.subtle.digest('SHA-256', bytes);
+    return [...new Uint8Array(digest)].map(item => item.toString(16).padStart(2, '0')).join('');
+  }
+
+  async function hashSnapshot({ gitSnapshot, index, changedFileHashes = null, changedPaths = [], remoteSource = null } = {}) {
+    const remote = globalThis.RunMindReviewIntegrations?.normalizeRemoteSource(remoteSource);
+    if (remote) {
+      const headSha = safeText(remoteSource?.headSha || '', 100);
+      if (!headSha) return { complete: false, status: 'unavailable', reason: 'remote-head-sha-missing', fingerprint: null };
+      const indexRevision = { version: Number(index?.version) || null, updatedAt: safeText(index?.updatedAt || '', 40) };
+      const fingerprint = await sha256Json({ sourceType: 'remote', provider: remote.provider, host: remote.host, repository: remote.repository, number: remote.number, headSha, indexRevision });
+      return { complete: true, status: 'complete', algorithm: 'SHA-256', fingerprint, sourceType: 'remote', headSha, indexRevision };
+    }
+    const files = Array.isArray(gitSnapshot?.changedFiles) ? gitSnapshot.changedFiles : [];
+    const paths = [...new Set([...(Array.isArray(changedPaths) ? changedPaths : []), ...files.map(item => item?.path)].map(normalizePath).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+    const hashRows = Array.isArray(changedFileHashes?.files) ? changedFileHashes.files : [];
+    const hashByPath = new Map(hashRows.map(item => [normalizePath(item.path), item]));
+    const missing = paths.filter(path => hashByPath.get(path)?.complete !== true || !/^[a-f0-9]{64}$/i.test(hashByPath.get(path)?.sha256 || ''));
+    const complete = changedFileHashes?.complete === true && missing.length === 0 && paths.length <= 12;
+    const payload = {
+      sourceType: 'local', branch: safeText(gitSnapshot?.branch || '', 160),
+      stagedDiff: safeText(gitSnapshot?.stagedDiff || gitSnapshot?.diffs?.staged || '', 200000),
+      unstagedDiff: safeText(gitSnapshot?.unstagedDiff || gitSnapshot?.diffs?.unstaged || '', 200000),
+      changedPaths: paths,
+      statuses: files.map(item => ({ path: normalizePath(item?.path), originalPath: normalizePath(item?.originalPath), indexStatus: safeText(item?.indexStatus || '', 8), worktreeStatus: safeText(item?.worktreeStatus || '', 8), staged: item?.staged === true, unstaged: item?.unstaged === true, untracked: item?.untracked === true, conflicted: item?.conflicted === true })).sort((a, b) => String(a.path).localeCompare(String(b.path))),
+      fileHashes: paths.map(path => ({ path, sha256: hashByPath.get(path)?.sha256 || null, status: hashByPath.get(path)?.hashStatus || 'missing' })),
+      index: { version: Number(index?.version) || null, updatedAt: safeText(index?.updatedAt || '', 40) }
+    };
+    const fingerprint = await sha256Json(payload);
+    return { complete, status: complete ? 'complete' : 'partial', algorithm: 'SHA-256', fingerprint, missingPaths: missing.slice(0, 20), requestedFiles: paths.length, hashedFiles: hashRows.filter(item => item.complete === true).length, reason: paths.length > 12 ? 'changed-file-hash-limit' : complete ? null : 'incomplete-file-hash' };
+  }
+
   function evidenceStatus(result) {
     const audit = result?.evidenceAssessment;
     if (!audit) return 'not-assessed';
@@ -101,14 +137,15 @@
     const verifiedRows = Array.isArray(verification?.results) ? verification.results : [];
     normalized.forEach((finding, index) => {
       const verified = verifiedRows[index] || null;
-      const ruleStatus = verified?.ruleAssessment?.status || 'unverified';
+      const remoteSource = session?.sourceType === 'remote';
+      const ruleStatus = remoteSource ? 'unverified' : (verified?.ruleAssessment?.status || 'unverified');
       finding.verification = {
         claimStatus: 'unverified',
         ruleStatus,
-        ruleId: verified?.ruleAssessment?.ruleId || finding.ruleId || null,
-        evidenceStatus: evidenceStatus(verified),
-        evidenceAssessment: verified?.evidenceAssessment || null,
-        note: verified?.note || 'Evidence integrity is not proof of the natural-language finding.'
+        ruleId: remoteSource ? finding.ruleId || null : (verified?.ruleAssessment?.ruleId || finding.ruleId || null),
+        evidenceStatus: remoteSource ? 'not-assessed' : evidenceStatus(verified),
+        evidenceAssessment: remoteSource ? null : (verified?.evidenceAssessment || null),
+        note: remoteSource ? 'Remote source content is not independently available to the local workspace verifier. The finding remains unverified; remote diff evidence was not checked against the local checkout.' : (verified?.note || 'Evidence integrity is not proof of the natural-language finding.')
       };
     });
     const severityCounts = Object.fromEntries(Object.keys(SEVERITY_ORDER).map(key => [key, normalized.filter(item => item.severity === key).length]));
@@ -126,7 +163,18 @@
       id: safeText(session?.reviewId || '', 100),
       createdAt: safeText(session?.createdAt || new Date().toISOString(), 40),
       workspace: safeText(session?.workspace || 'workspace', 180),
-      branch: safeText(session?.branch || 'unknown', 160),
+      branch: safeText(session?.branch || session?.remoteSource?.headRef || 'unknown', 160),
+      sourceType: session?.sourceType === 'remote' ? 'remote' : 'local',
+      remoteSource: session?.sourceType === 'remote' && globalThis.RunMindReviewIntegrations
+        ? globalThis.RunMindReviewIntegrations.normalizeRemoteSource(session.remoteSource) : null,
+      snapshotFingerprint: safeText(session?.snapshotFingerprint?.fingerprint || '', 80),
+      snapshotHashStatus: safeText(session?.snapshotFingerprint?.status || 'unavailable', 40),
+      lifecycle: {
+        attempts: Math.max(1, Number(session?.attempts) || 1),
+        completedAt: new Date().toISOString(),
+        stages: (Array.isArray(session?.progressEvents) ? session.progressEvents : []).slice(-30).map(item => ({ stage: safeText(item.stage, 40), progress: Math.max(0, Math.min(100, Number(item.progress) || 0)), message: safeText(item.message, 300), at: safeText(item.at, 40) }))
+      },
+      publication: session?.publication && typeof session.publication === 'object' ? session.publication : null,
       indexUpdatedAt: safeText(session?.indexUpdatedAt || '', 40),
       indexVersion: Number(session?.indexVersion) || null,
       indexPartial: session?.indexPartial === true,
@@ -156,8 +204,14 @@
         policy: 'Natural-language review claims remain unverified. Only supported deterministic rule IDs may receive a separate rule assessment; path, line and quote matches establish evidence integrity only.'
       },
       limitations: [
-        'This review analyzes the captured local Git working-tree snapshot and bounded project index, not every possible runtime behavior.',
-        'Untracked files are read from the selected project index; ignored or unindexed content is not reviewed.',
+        ...(session?.sourceType === 'remote' ? [
+          'This review uses the fetched remote pull/merge request patch as the authoritative change set; the selected local checkout may not match the remote head SHA.',
+          'Remote review retrieves bounded provider metadata and patches only. Binary files, very large files, omitted patches and remote CI results are not inferred.',
+          'Only GitHub.com and GitLab.com are supported by the initial adapters; self-hosted instances are not enabled.'
+        ] : [
+          'This review analyzes the captured local Git working-tree snapshot and bounded project index, not every possible runtime behavior.',
+          'Untracked files are read from the selected project index; ignored or unindexed content is not reviewed.'
+        ]),
         'Natural-language findings are AI-generated hypotheses. Evidence matching does not prove correctness, vulnerability, exploitability or causation.',
         ...(session?.gitSnapshotTruncated ? ['The native Git snapshot was truncated; this review is incomplete.'] : []),
         ...(session?.diffTruncated ? ['The diff payload was truncated to the configured review budget.'] : []),
@@ -175,6 +229,8 @@
       `- Date: ${review.createdAt || 'unknown'}`,
       `- Project: ${review.workspace || 'workspace'}`,
       `- Branch: ${review.branch || 'unknown'}`,
+      ...(review.remoteSource?.url ? [`- Remote request: ${review.remoteSource.url}`] : []),
+      `- Source: ${review.sourceType || 'local'}`,
       `- Files changed: ${review.changedFiles?.length || 0}`,
       `- Assessment: ${review.assessment || 'concerns'}`, '',
       '## Summary', '', review.summary || 'No summary supplied.', '',
@@ -199,5 +255,5 @@
   }
 
   root.RunMindCodeReview = Object.freeze({ version: VERSION, maxFindings: MAX_FINDINGS, maxEvidence: MAX_EVIDENCE, maxReviews: MAX_REVIEWS,
-    normalizePath, normalizeFinding, deduplicateFindings, buildReviewRecord, toMarkdown });
+    normalizePath, normalizeFinding, deduplicateFindings, hashSnapshot, buildReviewRecord, toMarkdown });
 })(globalThis);

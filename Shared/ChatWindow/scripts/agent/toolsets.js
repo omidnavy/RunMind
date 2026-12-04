@@ -30,7 +30,7 @@
     if (value.startsWith('mcp_')) return 'integrations';
     if (value.startsWith('research_')) return 'research';
     if (['list_agent_skills', 'load_agent_skill'].includes(value)) return 'skills';
-    if (['list_developer_workflows', 'start_developer_workflow', 'project_code_review_context', 'submit_project_code_review'].includes(value)) return 'development';
+    if (['list_developer_workflows', 'start_developer_workflow', 'project_code_review_context', 'project_remote_code_review_context', 'update_project_code_review_progress', 'submit_project_code_review', 'publish_project_code_review'].includes(value)) return 'development';
     if (/^(web_|fetch_webpage$|extract_links$|extract_metadata$|extract_tables$|read_sitemap$|read_rss_feed$|page_to_markdown$|check_links$|compare_webpages$|crawl_website$|research_topic$)/.test(value)) return 'web';
     return 'core';
   }

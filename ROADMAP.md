@@ -2,9 +2,9 @@
 
 This roadmap describes current priorities. Completed milestones and implementation snapshots live in [the archive](docs/archive/README.md), not in this file.
 
-## Current release line: 3.5.0
+## Current release line: 3.6.0
 
-RunMind has four access points: Standalone, PowerToys Run, Command Palette and Runner. The first three host the Full Agent. Runner is a separate restricted Quick Host. Current major capabilities include Project Intelligence, Independent Verification, Build & Test Intelligence, local Code Review, Change Impact Explorer v2, Deep Research, Agent orchestration/checkpoints, Developer Infrastructure, System Manager, Live Resource Intelligence, Process Intelligence, MCP/Skills and unified Runner search.
+RunMind has four access points: Standalone, PowerToys Run, Command Palette and Runner. The first three host the Full Agent. Runner is a separate restricted Quick Host. Current major capabilities include Project Intelligence, Independent Verification, Build & Test Intelligence, local and remote Code Review, Change Impact Explorer v2, Deep Research, Agent orchestration/checkpoints, Developer Infrastructure, System Manager, Live Resource Intelligence, Process Intelligence, MCP/Skills and unified Runner search.
 
 ## Priority 0 — release hardening
 
@@ -19,7 +19,7 @@ A bounded tool-using Quick Agent mode remains a separate future milestone for Po
 
 ## Priority 2 — deeper intelligence
 
-Phase 1–4 of the Project Intelligence roadmap are implemented in the 3.5.0 source line. Code Review is currently local and read-only; remote PR/MR integration, write-back fixes and CI result ingestion remain future candidates rather than implied current capabilities.
+The original eight-item Project Intelligence and Code Review roadmap is implemented in the 3.6.0 source line: repository topology, ranked context retrieval, content-aware execution snapshots, deterministic verification, build/test intelligence, local and remote Code Review, resumable review lifecycle, and provider-neutral review adapters, with initial concrete GitHub.com and GitLab.com implementations. Remote publishing is an explicit user-approved action. Self-hosted provider instances, remote CI/check ingestion, inline review suggestions and automatic code fixes remain future candidates.
 
 
 - Change Impact Explorer: broaden framework-specific/runtime dependency evidence and integrate verified test execution results while preserving explicit uncertainty.

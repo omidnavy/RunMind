@@ -46,7 +46,7 @@
     globalThis.restoreProjectAgentTaskCheckpoints = restoreProjectAgentTaskCheckpoints;
     function createAgentTaskCheckpoint(request, selection, resumedFrom = '') {
       const now = new Date().toISOString();
-      const checkpoint = { id: crypto.randomUUID(), task: RunMindP4.redactText(request, 1800), workspaceId: String(workspaceContext?.id || ''), status: 'running', stage: 'starting', summary: 'Task accepted; no tool operations recorded yet.', plan: [], operationIds: [], resumedFrom, provider: String(selection?.provider || ''), model: String(selection?.model || '').slice(0, 120), createdAt: now, updatedAt: now, completedAt: '' };
+      const checkpoint = { id: crypto.randomUUID(), task: RunMindP4.redactText(request, 1800), workspaceId: String(workspaceContext?.id || ''), status: 'running', stage: 'starting', summary: 'Task accepted; no tool operations recorded yet.', plan: [], operationIds: [], resumedFrom, snapshotComparison: null, provider: String(selection?.provider || ''), model: String(selection?.model || '').slice(0, 120), createdAt: now, updatedAt: now, completedAt: '' };
       agentTaskCheckpoints.push(checkpoint); agentTaskCheckpoints = agentTaskCheckpoints.slice(-AGENT_TASK_CHECKPOINT_LIMIT);
       activeAgentCheckpointId = checkpoint.id; persistAgentTaskCheckpoints(); renderAgentTaskCheckpoints();
       return checkpoint;
@@ -56,7 +56,14 @@
       if (patch.stage != null) item.stage = RunMindP4.redactText(patch.stage, 100);
       if (patch.summary != null) item.summary = RunMindP4.redactText(patch.summary, 1400);
       if (patch.plan) item.plan = RunMindP4.normalizeCheckpoint({ ...item, plan: patch.plan }).plan;
-      if (patch.executionSnapshot) item.executionSnapshot = RunMindP4.normalizeExecutionSnapshot(patch.executionSnapshot);
+      if (patch.executionSnapshot) {
+        const nextSnapshot = RunMindP4.normalizeExecutionSnapshot(patch.executionSnapshot);
+        if (item.resumedFrom && !item.snapshotComparison) {
+          const source = agentTaskCheckpoints.find(row => row.id === item.resumedFrom);
+          if (source?.executionSnapshot) item.snapshotComparison = RunMindP4.compareExecutionSnapshots(source.executionSnapshot, nextSnapshot);
+        }
+        item.executionSnapshot = nextSnapshot;
+      }
       if (patch.operationIds) item.operationIds = [...new Set([...item.operationIds, ...patch.operationIds])].slice(-60);
       if (patch.status) item.status = patch.status;
       item.updatedAt = new Date().toISOString();

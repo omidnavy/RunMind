@@ -1,5 +1,18 @@
 # Changelog
 
+## 3.6.0 — Project Intelligence, resumable Code Review and remote review integrations
+
+- Complete the original eight-item Project Intelligence and Code Review roadmap across shared project indexing, ranked context retrieval, content-aware execution snapshots, independent verification, build/test intelligence, local review, lifecycle recovery, and initial remote review adapters.
+- Strengthen execution snapshots with SHA-256 hashes for the exact retrieved evidence files and excerpts. Resume checks compare provider/model, endpoint identity, workspace identity, index revision and available evidence hashes; incomplete hash coverage blocks a claim of unchanged source.
+- Add persisted Code Review stage progress, cancellation/interruption state, safe whole-review retry/resume when the captured snapshot still matches, bounded local history, and Markdown export.
+- Add provider-neutral remote review contracts with initial GitHub.com pull-request and GitLab.com merge-request adapters. Provider tokens are stored in the current Windows user's Credential Manager and never returned to ChatWindow or model context.
+- Add read-only remote metadata/diff retrieval with host/URL allowlists, bounded API responses and patches, redirect blocking, source-revision metadata, and explicit truncation/coverage reporting. GitHub uses the current documented REST API version; GitLab uses the current paginated merge-request `/diffs` endpoint instead of the deprecated `/changes` endpoint.
+- Add explicit, fresh approval for publishing a saved remote review as a GitHub issue comment or GitLab merge-request note. The adapter re-fetches and verifies the current remote head SHA immediately before publishing; this is a preflight freshness check rather than an atomic server-side compare-and-publish operation. Publication is never automatic and duplicate publication is blocked.
+- Align Standalone, Runner, PowerToys Run and Command Palette to product version `3.6.0`; align the Command Palette MSIX identity to `3.6.0.0`, PowerToys plugin metadata, Runner uninstall display version and MCP client identification.
+- Preserve the existing shared ChatWindow and native host architecture. No separate review server, external database, or provider-specific host UI is introduced.
+- Keep self-hosted GitHub/GitLab instances, remote CI/check ingestion, inline review suggestions and automatic code fixes outside this release.
+- Windows/.NET build, MSIX signing/install, PowerToys deployment, Credential Manager behavior, remote provider API calls and WebView2 runtime acceptance require validation on Windows; portable source tests do not certify those paths.
+
 ## 3.5.0 — Agent Toolsets and host-specific GitHub release archives
 
 - Add editable Agent Toolset profiles, group-level preferences, individual tool overrides, and a live inventory view of tool configuration and exposure.

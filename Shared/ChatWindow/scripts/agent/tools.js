@@ -1228,6 +1228,91 @@ Expected SHA-256: ${String(args.sha256 || '(not supplied)')}`, risky: true, perm
           result.generatedAt = new Date().toISOString();
           return result;
         }
+        case 'project_remote_code_review_context': {
+          if (!agentDirectoryHandle) throw new Error('Select the project workspace before starting a remote Code Review so results can be stored in this project history.');
+          if (!globalThis.RunMindReviewIntegrations || !globalThis.RunMindCodeReview) throw new Error('Remote Code Review modules are unavailable.');
+          const identity = await projectDevelopmentEnsureIdentity(signal);
+          if (!identity?.available) throw new Error(identity?.reason || 'The selected workspace identity is unavailable.');
+          const parsed = RunMindReviewIntegrations.parseReference(args.url);
+          if (!parsed.valid) throw new Error(parsed.error);
+          const approved = await requireAgentApproval({
+            title: `Fetch ${parsed.provider === 'github' ? 'GitHub pull request' : 'GitLab merge request'}?`,
+            subtitle: 'Remote review · read-only API access',
+            detail: `Fetch metadata and bounded changed-file patches from ${parsed.host} for ${parsed.repository} #${parsed.number}. The saved provider token is read from Windows Credential Manager and is never returned to ChatWindow or the model. The remote diff is untrusted input. No comment will be published, and Git or project files will not be modified.`,
+            risky: false, alwaysAsk: true, permissionCategory: 'gitRemote'
+          }, signal);
+          if (!approved) return { cancelled: true, message: 'Remote Code Review access was declined.' };
+          const remote = await callAgentHost('review.integrations.fetch', { url: parsed.url }, signal, 70000);
+          if (!remote?.available) throw new Error('The provider did not return remote review context.');
+          await buildProjectIndex({ force: false, signal });
+          const index = await loadProjectIndex();
+          if (!index) throw new Error('The local project index could not be refreshed for remote Code Review.');
+          const changedPaths = (Array.isArray(remote.changedPaths) ? remote.changedPaths : []).slice(0, 500);
+          if (!changedPaths.length) return {
+            available: true, empty: true, sourceType: 'remote', remoteSource: {
+              provider: remote.provider, host: remote.host, repository: remote.repository, number: remote.number,
+              url: remote.url, title: remote.title, author: remote.author, state: remote.state,
+              baseRef: remote.baseRef, headRef: remote.headRef, baseSha: remote.baseSha, headSha: remote.headSha
+            }, changedFileCount: remote.changedFileCount || 0,
+            limitations: [...(Array.isArray(remote.limitations) ? remote.limitations : []), 'The provider returned no changed-file paths. No review session was created.'],
+            message: 'The remote request has no changed-file paths to review, so no session was created.'
+          };
+          const retrieval = projectIndexRetrieveContext(index, `Remote change review ${changedPaths.slice(0, 60).join(' ')}`, { maxFiles: 4, maxTokens: 750, includeNeighbors: true });
+          const testRecommendations = projectDevelopmentRecommendBuildTestTargets(index, changedPaths);
+          const remoteSource = {
+            provider: remote.provider, host: remote.host, repository: remote.repository, number: remote.number,
+            url: remote.url, title: remote.title, author: remote.author, state: remote.state,
+            baseRef: remote.baseRef, headRef: remote.headRef, baseSha: remote.baseSha, headSha: remote.headSha
+          };
+          const snapshotFingerprint = await RunMindCodeReview.hashSnapshot({ remoteSource, index });
+          const sessionKey = `runmind.project-code-review-sessions.v1.${identity.key}`;
+          const pending = await workspaceDbAction('readonly', 'get', undefined, sessionKey) || [];
+          const previous = args.resume_review_id ? (Array.isArray(pending) ? pending.find(item => item.reviewId === String(args.resume_review_id) && item.workspaceFingerprint === identity.key && item.sourceType === 'remote') : null) : null;
+          if (args.resume_review_id && !previous) throw new Error('The interrupted remote review no longer exists or belongs to another workspace. Start a new remote review.');
+          if (previous) {
+            if (new Date(previous.createdAt).getTime() <= Date.now() - 3 * 60 * 60 * 1000) throw new Error('This remote Code Review session expired. Start a new review.');
+            if (previous.snapshotFingerprint?.complete !== true || previous.snapshotFingerprint.fingerprint !== snapshotFingerprint.fingerprint) throw new Error('The remote head SHA or local project index changed since interruption. Start a fresh remote review instead of resuming stale evidence.');
+          }
+          const reviewId = previous?.reviewId || `cr-${crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2, 12)}`}`;
+          const createdAt = previous?.createdAt || new Date().toISOString();
+          const attempts = Math.max(1, Number(previous?.attempts) || 1) + (previous ? 1 : 0);
+          const progressEvents = [...(Array.isArray(previous?.progressEvents) ? previous.progressEvents : []), { stage: previous ? 'retrying' : 'context', progress: 25, message: previous ? 'Remote head SHA and project index match; safely resuming analysis.' : 'Remote request and bounded patches retrieved.', at: new Date().toISOString() }].slice(-30);
+          const session = {
+            reviewId, createdAt, workspace: identity.folder, workspaceFingerprint: identity.key,
+            contextId: workspaceContext.id, branch: remote.headRef || 'remote', sourceType: 'remote', remoteSource,
+            indexUpdatedAt: index.updatedAt, indexVersion: Number(index.version) || null,
+            indexPartial: index.stats?.truncated === true || (index.files || []).some(file => file.textTruncated || file.analysisSourceTruncated || file.manifestTruncated),
+            gitSnapshotTruncated: false, diffTruncated: remote.diffTruncated === true,
+            snapshotFingerprint, status: 'running', stage: previous ? 'retrying' : 'context', progress: 25, attempts,
+            progressEvents,
+            changedFiles: (remote.changedFiles || []).slice(0, 250).map(item => ({ path: item.path, originalPath: item.oldPath || null, status: item.status || 'modified', staged: false, unstaged: false, untracked: false, conflicted: false, additions: item.additions || 0, deletions: item.deletions || 0 })),
+            diffSummary: { files: remote.changedFileCount || changedPaths.length, addedLines: (remote.changedFiles || []).reduce((sum, item) => sum + (Number(item.additions) || 0), 0), removedLines: (remote.changedFiles || []).reduce((sum, item) => sum + (Number(item.deletions) || 0), 0), binaryFiles: [] },
+            conflicts: { count: 0, paths: [] }, changedPaths,
+            testRecommendations: [
+              ...(testRecommendations.recommendations?.tests || []).map(item => ({ ...item, kind: 'test' })),
+              ...(testRecommendations.recommendations?.quality || []).map(item => ({ ...item, kind: 'quality' })),
+              ...(testRecommendations.recommendations?.builds || []).map(item => ({ ...item, kind: 'build' }))
+            ].slice(0, 30).map(item => ({ targetId: item.id || null, kind: item.kind, ecosystem: item.ecosystem || null, name: item.name, confidence: item.recommendationConfidence || item.confidence || 'unknown', reason: item.reason || '', source: item.source || '', executable: item.execution?.supported === true })),
+            limitations: Array.isArray(remote.limitations) ? remote.limitations.slice(0, 12) : []
+          };
+          const nextPending = [...(Array.isArray(pending) ? pending.filter(item => item.reviewId !== reviewId && new Date(item.createdAt).getTime() > Date.now() - 3 * 60 * 60 * 1000) : []), session].slice(-10);
+          await workspaceDbAction('readwrite', 'put', nextPending, sessionKey);
+          document.dispatchEvent(new CustomEvent('runmind:code-review-progress', { detail: { reviewId, workspaceFingerprint: identity.key, status: 'running', stage: session.stage, progress: session.progress, message: previous ? 'Remote snapshot matched; review resumed.' : 'Remote request context ready.' } }));
+          return {
+            available: true, empty: changedPaths.length === 0, reviewId, sourceType: 'remote', remoteSource,
+            project: { root: index.rootName, indexVersion: index.version, indexUpdatedAt: index.updatedAt, partial: session.indexPartial },
+            changedFileCount: remote.changedFileCount || changedPaths.length, changedFiles: session.changedFiles.slice(0, 50), changedFilesOmitted: Math.max(0, session.changedFiles.length - 50),
+            changedPaths: changedPaths.slice(0, 50), changedPathsOmitted: Math.max(0, changedPaths.length - 50),
+            diffPreview: String(remote.diffPreview || '').slice(0, 10000), diffTruncated: remote.diffTruncated === true || String(remote.diffPreview || '').length > 10000,
+            diffCharactersOmitted: Math.max(Number(remote.omittedDiffCharacters) || 0, String(remote.diffPreview || '').length - 10000),
+            changedFilesWithoutPatch: remote.filesWithoutPatch || 0,
+            localProjectEvidence: (retrieval.selectedFiles || []).slice(0, 4).map(item => ({ path: item.path, score: item.score, reasons: item.reasons || [] })),
+            localEvidenceNote: 'Local project-index metadata is auxiliary only. The selected local checkout is not proven to match the remote head SHA; do not present local source text as exact remote revision content.',
+            contextRetrieval: { strategy: retrieval.strategy, candidates: retrieval.candidates, estimatedTokens: retrieval.estimatedTokens, truncated: retrieval.truncated, indexCoverage: retrieval.indexCoverage },
+            testRecommendations: session.testRecommendations,
+            limitations: [...session.limitations, 'The remote PR/MR diff is authoritative. The local project index may represent a different revision.', 'No remote CI result is inferred. Inspect provider checks separately if required.', ...(session.indexPartial ? ['The local auxiliary index is partial.'] : [])]
+          };
+        }
         case 'project_code_review_context': {
           if (!agentDirectoryHandle) throw new Error('Select the project workspace before starting Code Review.');
           const identity = await projectDevelopmentEnsureIdentity(signal);
@@ -1271,10 +1356,29 @@ Expected SHA-256: ${String(args.sha256 || '(not supplied)')}`, risky: true, perm
           const retrieval = projectIndexRetrieveContext(index, `Review changed code ${analysis.changedPaths.slice(0, 60).join(' ')} ${symbols.join(' ')}`, { maxFiles: 4, maxTokens: 750, includeNeighbors: true });
           const testReport = projectDevelopmentBuildTestAnalysis(index, projectDevelopmentLoadMemory());
           const testRecommendations = projectDevelopmentRecommendBuildTestTargets(index, analysis.changedPaths || []);
-          const reviewId = `cr-${crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2, 12)}`}`;
+          const workspaceStatus = await callAgentHost('process.workspace.status', { contextId: workspaceContext.id }, signal, 15000);
+          let changedFileHashes = null;
+          if (workspaceStatus?.selected && workspaceStatus.workspaceId && analysis.changedPaths.length > 0) {
+            changedFileHashes = await callAgentHost('workspace.fs.hash', { contextId: workspaceContext.id, workspaceId: workspaceStatus.workspaceId, paths: analysis.changedPaths.slice(0, 12) }, signal, 60000);
+          }
+          const snapshotFingerprint = await RunMindCodeReview.hashSnapshot({ gitSnapshot: snapshot, index, changedFileHashes, changedPaths: analysis.changedPaths });
+          const sessionKey = `runmind.project-code-review-sessions.v1.${identity.key}`;
+          const pending = await workspaceDbAction('readonly', 'get', undefined, sessionKey) || [];
+          const previous = args.resume_review_id ? (Array.isArray(pending) ? pending.find(item => item.reviewId === String(args.resume_review_id) && item.workspaceFingerprint === identity.key) : null) : null;
+          if (args.resume_review_id && !previous) throw new Error('The interrupted review no longer exists or belongs to another workspace. Start a new Code Review.');
+          if (previous) {
+            if (new Date(previous.createdAt).getTime() <= Date.now() - 3 * 60 * 60 * 1000) throw new Error('This Code Review session expired. Start a new review.');
+            if (previous.snapshotFingerprint?.complete !== true || snapshotFingerprint.complete !== true) throw new Error('This review cannot be safely resumed because its full changed-file snapshot could not be hashed. Start a new Code Review.');
+            if (previous.snapshotFingerprint.fingerprint !== snapshotFingerprint.fingerprint) throw new Error('The Git working tree or indexed project changed since this review was interrupted. Start a new Code Review instead of resuming stale evidence.');
+          }
+          const reviewId = previous?.reviewId || `cr-${crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2, 12)}`}`;
+          const createdAt = previous?.createdAt || new Date().toISOString();
+          const progressEvents = [...(Array.isArray(previous?.progressEvents) ? previous.progressEvents : []), { stage: previous ? 'retrying' : 'context', progress: 25, message: previous ? 'Verified the interrupted snapshot is unchanged; safely restarting review analysis.' : 'Captured the current Git snapshot and project evidence.', at: new Date().toISOString() }].slice(-30);
           const session = {
-            reviewId, createdAt: new Date().toISOString(), workspace: identity.folder, workspaceFingerprint: identity.key,
-            contextId: workspaceContext.id, branch: analysis.branch, indexUpdatedAt: index.updatedAt, indexVersion: Number(index.version) || null,
+            reviewId, createdAt, workspace: identity.folder, workspaceFingerprint: identity.key,
+            contextId: workspaceContext.id, branch: analysis.branch, sourceType: 'local', snapshotFingerprint,
+            status: 'running', stage: 'context', progress: 25, attempts: Math.max(1, Number(previous?.attempts) || 1) + (previous ? 1 : 0), progressEvents,
+            indexUpdatedAt: index.updatedAt, indexVersion: Number(index.version) || null,
             indexPartial: index.stats?.truncated === true || (index.files || []).some(file => file.textTruncated || file.analysisSourceTruncated || file.manifestTruncated),
             gitSnapshotTruncated: snapshot.truncated === true, diffTruncated,
             changedFiles: (analysis.changedFiles || []).slice(0, 300), diffSummary: analysis.diffSummary || {},
@@ -1289,13 +1393,13 @@ Expected SHA-256: ${String(args.sha256 || '(not supplied)')}`, risky: true, perm
             })),
             changedPaths: analysis.changedPaths.slice(0, 500)
           };
-          const sessionKey = `runmind.project-code-review-sessions.v1.${identity.key}`;
-          const pending = await workspaceDbAction('readonly', 'get', undefined, sessionKey) || [];
-          const nextPending = [...(Array.isArray(pending) ? pending.filter(item => new Date(item.createdAt).getTime() > Date.now() - 3 * 60 * 60 * 1000) : []), session].slice(-10);
+          const nextPending = [...(Array.isArray(pending) ? pending.filter(item => item.reviewId !== reviewId && new Date(item.createdAt).getTime() > Date.now() - 3 * 60 * 60 * 1000) : []), session].slice(-10);
           await workspaceDbAction('readwrite', 'put', nextPending, sessionKey);
+          document.dispatchEvent(new CustomEvent('runmind:code-review-progress', { detail: { reviewId, workspaceFingerprint: identity.key, status: 'running', stage: session.stage, progress: session.progress, message: previous ? 'Resume snapshot matched.' : 'Local review snapshot ready.' } }));
           const changedFiles = (analysis.changedFiles || []).slice(0, 300).map(item => ({ path: item.path, originalPath: item.originalPath || null, staged: item.staged === true, unstaged: item.unstaged === true, untracked: item.untracked === true, conflicted: item.conflicted === true, status: `${item.indexStatus || ''}${item.worktreeStatus || ''}` }));
           return {
             available: true, empty: false, reviewId, generatedAt: session.createdAt, scope: 'current-git-working-tree',
+            snapshotFingerprint: { status: snapshotFingerprint.status, complete: snapshotFingerprint.complete, hashedFiles: snapshotFingerprint.hashedFiles, requestedFiles: snapshotFingerprint.requestedFiles, reason: snapshotFingerprint.reason },
             project: { root: index.rootName, indexVersion: index.version, indexUpdatedAt: index.updatedAt, partial: session.indexPartial, fileCount: index.stats?.files || index.files?.length || 0 },
             git: { branch: analysis.branch, status: analysis.status, stagedCount: analysis.summary?.staged || 0, unstagedCount: analysis.summary?.unstaged || 0, untrackedCount: analysis.summary?.untracked || 0, conflicts: analysis.conflicts, whitespace: analysis.whitespace, truncated: session.gitSnapshotTruncated },
             changedPathCount: analysis.changedPaths.length, changedPathsOmitted: Math.max(0, analysis.changedPaths.length - 50),
@@ -1338,6 +1442,27 @@ Expected SHA-256: ${String(args.sha256 || '(not supplied)')}`, risky: true, perm
             ]
           };
         }
+        case 'update_project_code_review_progress': {
+          if (!agentDirectoryHandle) throw new Error('Select the project workspace before updating Code Review progress.');
+          const identity = await projectDevelopmentEnsureIdentity(signal);
+          if (!identity?.available) throw new Error(identity?.reason || 'The selected workspace identity is unavailable.');
+          const reviewId = String(args.review_id || '').trim();
+          const key = `runmind.project-code-review-sessions.v1.${identity.key}`;
+          const pending = await workspaceDbAction('readonly', 'get', undefined, key) || [];
+          const rows = Array.isArray(pending) ? pending : [];
+          const index = rows.findIndex(item => item.reviewId === reviewId && item.workspaceFingerprint === identity.key);
+          if (index < 0) throw new Error('The Code Review session is no longer active in this workspace.');
+          const stages = new Set(['context','analysis','verification','saving','interrupted','retrying']);
+          const stage = String(args.stage || 'analysis');
+          if (!stages.has(stage)) throw new Error('Unsupported Code Review stage.');
+          const progress = Math.max(0, Math.min(100, Math.floor(Number(args.progress) || 0)));
+          const message = String(args.message || '').replace(/[\u0000-\u001f]/g, ' ').slice(0, 300);
+          const current = { ...rows[index], stage, progress, status: stage === 'interrupted' ? 'interrupted' : 'running', updatedAt: new Date().toISOString(), progressEvents: [...(Array.isArray(rows[index].progressEvents) ? rows[index].progressEvents : []), { stage, progress, message, at: new Date().toISOString() }].slice(-30) };
+          const next = [...rows]; next[index] = current;
+          await workspaceDbAction('readwrite', 'put', next, key);
+          document.dispatchEvent(new CustomEvent('runmind:code-review-progress', { detail: { reviewId, workspaceFingerprint: identity.key, status: current.status, stage, progress, message } }));
+          return { updated: true, reviewId, status: current.status, stage, progress, message };
+        }
         case 'submit_project_code_review': {
           if (!agentDirectoryHandle) throw new Error('Select the project workspace before saving a Code Review.');
           if (!globalThis.RunMindCodeReview || !globalThis.RunMindVerification) throw new Error('The Code Review and verification modules are unavailable.');
@@ -1349,6 +1474,9 @@ Expected SHA-256: ${String(args.sha256 || '(not supplied)')}`, risky: true, perm
           const session = (Array.isArray(pending) ? pending : []).find(item => item.reviewId === reviewId && item.workspaceFingerprint === identity.key);
           if (!session) throw new Error('The review_id is unknown, expired, or belongs to another workspace. Start a fresh project_code_review_context before submitting findings.');
           if (Date.now() - new Date(session.createdAt).getTime() > 3 * 60 * 60 * 1000) throw new Error('This Code Review session expired. Start a fresh review so findings are checked against current project evidence.');
+          const progressRows = (Array.isArray(pending) ? pending : []).map(item => item.reviewId === reviewId ? { ...item, stage: 'saving', progress: 90, status: 'running', progressEvents: [...(Array.isArray(item.progressEvents) ? item.progressEvents : []), { stage: 'saving', progress: 90, message: 'Validating findings and writing local review history.', at: new Date().toISOString() }].slice(-30) } : item);
+          await workspaceDbAction('readwrite', 'put', progressRows, sessionKey);
+          document.dispatchEvent(new CustomEvent('runmind:code-review-progress', { detail: { reviewId, workspaceFingerprint: identity.key, status: 'running', stage: 'saving', progress: 90, message: 'Validating findings and saving review.' } }));
           const index = await loadProjectIndex();
           if (!index || index.updatedAt !== session.indexUpdatedAt) throw new Error('The project index changed after this review snapshot was captured. Start a fresh Code Review before submitting findings.');
           const suppliedFindings = Array.isArray(args.findings) ? args.findings : [];
@@ -1358,7 +1486,9 @@ Expected SHA-256: ${String(args.sha256 || '(not supplied)')}`, risky: true, perm
             rule_id: item.ruleId || undefined, title: item.title, claim: item.claim,
             evidence: item.evidence.map(evidence => ({ path: evidence.path, line_start: evidence.lineStart || undefined, line_end: evidence.lineEnd || undefined, quote: evidence.quote || undefined }))
           }));
-          const verification = RunMindVerification.verifySubmittedFindings(index, verifierInput);
+          const verification = session.sourceType === 'remote'
+            ? { verificationVersion: RunMindVerification.version, results: normalizedFindings.map(() => ({ note: 'Remote review evidence was not assessed against the local checkout.' })), omittedFindings: 0, truncated: false }
+            : RunMindVerification.verifySubmittedFindings(index, verifierInput);
           const record = RunMindCodeReview.buildReviewRecord({ session, summary: args.summary, assessment: args.assessment, findings: normalizedFindings, verification, recommendations: args.recommendations, omittedFindings });
           const historyKey = `runmind.project-code-reviews.v1.${identity.key}`;
           const priorHistory = await workspaceDbAction('readonly', 'get', undefined, historyKey) || [];
@@ -1369,6 +1499,7 @@ Expected SHA-256: ${String(args.sha256 || '(not supplied)')}`, risky: true, perm
           await workspaceDbAction('readwrite', 'put', history, historyKey);
           const remaining = (Array.isArray(pending) ? pending : []).filter(item => item.reviewId !== reviewId);
           await workspaceDbAction('readwrite', 'put', remaining, sessionKey);
+          document.dispatchEvent(new CustomEvent('runmind:code-review-progress', { detail: { reviewId, workspaceFingerprint: identity.key, status: 'completed', stage: 'completed', progress: 100, message: 'Review saved.' } }));
           document.dispatchEvent(new CustomEvent('runmind:code-review-updated', { detail: { review: record, workspaceFingerprint: identity.key } }));
           return {
             saved: true, reviewId: record.id, createdAt: record.createdAt, workspace: record.workspace, branch: record.branch,
@@ -1377,6 +1508,36 @@ Expected SHA-256: ${String(args.sha256 || '(not supplied)')}`, risky: true, perm
             verificationPolicy: record.verification.policy,
             message: 'The Code Review was saved to local project history. Natural-language findings remain AI-generated hypotheses; inspect evidence and verification status before acting.'
           };
+        }
+        case 'publish_project_code_review': {
+          if (!agentDirectoryHandle) throw new Error('Select the project workspace before publishing a Code Review.');
+          const identity = await projectDevelopmentEnsureIdentity(signal);
+          if (!identity?.available) throw new Error(identity?.reason || 'The selected workspace identity is unavailable.');
+          const reviewId = String(args.review_id || '').trim();
+          const historyKey = `runmind.project-code-reviews.v1.${identity.key}`;
+          const history = await workspaceDbAction('readonly', 'get', undefined, historyKey) || [];
+          const record = (Array.isArray(history) ? history : []).find(item => item.id === reviewId);
+          if (!record) throw new Error('The saved review was not found in this workspace.');
+          const remote = globalThis.RunMindReviewIntegrations?.normalizeRemoteSource(record.remoteSource);
+          if (record.sourceType !== 'remote' || !remote?.provider || !remote?.url) throw new Error('Only a saved remote GitHub/GitLab review can be published. Local reviews cannot be published remotely.');
+          if (record.publication?.published === true) throw new Error('This review has already been published. A second comment would duplicate it.');
+          const approved = await requireAgentApproval({
+            title: `Publish this Code Review to ${remote.provider === 'github' ? 'GitHub' : 'GitLab'}?`,
+            subtitle: 'Remote write · public or repository-visible comment',
+            detail: `Publishes the saved RunMind Code Review ${reviewId} to ${remote.url} as a pull-request issue comment or merge-request note. This is an external write and cannot be undone reliably. The complete Markdown report will be sent using the token stored in Windows Credential Manager.`,
+            risky: true, alwaysAsk: true, permissionCategory: 'gitRemote'
+          }, signal);
+          if (!approved) return { cancelled: true, message: 'Publishing was declined.' };
+          const body = RunMindCodeReview.toMarkdown(record);
+          if (body.length > 60000) throw new Error('The saved review is too large to publish as one comment. Export Markdown or reduce the report first.');
+          const expectedHeadSha = String(remote.headSha || '').trim();
+          if (!/^[a-f0-9]{40,64}$/i.test(expectedHeadSha)) throw new Error('The saved review has no valid remote head SHA. Publishing is blocked to prevent commenting on a revision that was not reviewed.');
+          const result = await callAgentHost('review.integrations.publish', { url: remote.url, body, expected_head_sha: expectedHeadSha }, signal, 70000);
+          const updatedRecord = { ...record, publication: { published: result?.published === true, provider: remote.provider, url: result?.url || remote.url, remoteCommentId: result?.id || null, publishedAt: new Date().toISOString() } };
+          const updatedHistory = [updatedRecord, ...(Array.isArray(history) ? history.filter(item => item.id !== reviewId) : [])].slice(0, RunMindCodeReview.maxReviews);
+          await workspaceDbAction('readwrite', 'put', updatedHistory, historyKey);
+          document.dispatchEvent(new CustomEvent('runmind:code-review-updated', { detail: { review: updatedRecord, workspaceFingerprint: identity.key } }));
+          return { published: true, provider: remote.provider, reviewId, commentId: updatedRecord.publication.remoteCommentId, url: updatedRecord.publication.url, message: 'The saved review was published successfully.' };
         }
         case 'project_build_test_intelligence': {
           if (!agentDirectoryHandle) throw new Error('No task folder selected.');

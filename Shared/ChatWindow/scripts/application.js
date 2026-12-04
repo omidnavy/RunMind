@@ -645,7 +645,10 @@
     const codeReviewHistoryList = $('#codeReviewHistoryList');
     let codeReviewWorkspaceFingerprint = '';
     let codeReviewHistoryRows = [];
+    let codeReviewPendingRows = [];
     let activeCodeReviewRecord = null;
+    let activeCodeReviewSessionId = '';
+    let codeReviewAbortSignals = new WeakSet();
     let activeCodeReviewFindingId = '';
     let codeReviewReturnFocus = null;
 
@@ -682,7 +685,7 @@
         button.setAttribute('aria-current', String(activeCodeReviewRecord?.id === review.id));
         button.append(
           codeReviewElement('strong', '', review.summary || 'Code Review'),
-          codeReviewElement('span', '', `${review.branch || 'unknown branch'} · ${review.findings?.length || 0} findings`),
+          codeReviewElement('span', '', `${review.remoteSource?.provider ? `${review.remoteSource.provider.toUpperCase()} · ` : ''}${review.branch || 'unknown branch'} · ${review.findings?.length || 0} findings${review.publication?.published ? ' · published' : ''}`),
           codeReviewElement('span', '', codeReviewFormatDate(review.createdAt))
         );
         codeReviewHistoryList.append(button);
@@ -750,7 +753,13 @@
       $('#codeReviewEmptyState').hidden = !!review;
       $('#codeReviewResults').hidden = !review;
       if (!review) { renderCodeReviewHistory(); return; }
-      $('#codeReviewBranch').textContent = `${review.workspace || 'Project'} · ${review.branch || 'unknown branch'} · ${codeReviewFormatDate(review.createdAt)}`;
+      $('#codeReviewBranch').textContent = review.remoteSource?.url
+        ? `${review.remoteSource.provider.toUpperCase()} · ${review.remoteSource.repository} #${review.remoteSource.number} · ${review.remoteSource.headRef || review.branch || 'remote'} · ${codeReviewFormatDate(review.createdAt)}`
+        : `${review.workspace || 'Project'} · ${review.branch || 'unknown branch'} · ${codeReviewFormatDate(review.createdAt)}`;
+      const publishButton = $('#codeReviewPublishButton');
+      publishButton.hidden = !review.remoteSource?.url || review.publication?.published === true;
+      publishButton.disabled = !!activeController;
+      publishButton.textContent = review.publication?.published ? 'Comment published' : 'Publish comment';
       $('#codeReviewSummaryTitle').textContent = `${String(review.assessment || 'concerns').toUpperCase()} · ${review.findings?.length || 0} finding(s)`;
       $('#codeReviewSummaryText').textContent = review.summary || 'No review summary was supplied.';
       const severity = review.severityCounts || {};
@@ -782,6 +791,54 @@
       renderCodeReviewHistory();
       renderCodeReviewFindings();
     }
+    function renderCodeReviewProgress(session = null) {
+      const root = $('#codeReviewProgress');
+      const running = session?.status === 'running';
+      if (!session) { root.hidden = true; return; }
+      root.hidden = false;
+      $('#codeReviewProgressTitle').textContent = session.status === 'interrupted' ? 'Review interrupted' : session.status === 'completed' ? 'Review completed' : 'Code Review in progress';
+      $('#codeReviewProgressStage').textContent = `${session.stage || 'context'} · ${Math.max(0, Math.min(100, Number(session.progress) || 0))}% · ${session.message || ''}`;
+      $('#codeReviewProgressBar').value = Math.max(0, Math.min(100, Number(session.progress) || 0));
+      $('#codeReviewCancelButton').hidden = !running;
+    }
+    function renderCodeReviewInterruptedSessions() {
+      const root = $('#codeReviewInterruptedSessions');
+      root.replaceChildren();
+      const rows = codeReviewPendingRows.filter(item => item.status === 'interrupted');
+      root.hidden = rows.length === 0;
+      if (!rows.length) return;
+      root.append(codeReviewElement('strong', '', 'Interrupted reviews'));
+      for (const session of rows) {
+        const row = codeReviewElement('div', 'code-review-interrupted-row');
+        const summary = codeReviewElement('div', '');
+        summary.append(codeReviewElement('strong', '', session.remoteSource?.title || `${session.sourceType === 'remote' ? 'Remote' : 'Local'} review · ${session.branch || 'unknown branch'}`));
+        summary.append(codeReviewElement('span', 'code-review-muted', `${session.changedPaths?.length || 0} changed paths · ${session.progress || 0}% · ${session.snapshotFingerprint?.complete ? 'snapshot hash available' : 'snapshot cannot be safely resumed'}`));
+        const actions = codeReviewElement('div', 'code-review-interrupted-actions');
+        const resume = codeReviewElement('button', 'button primary', 'Resume'); resume.type = 'button'; resume.dataset.resumeReviewId = session.reviewId;
+        resume.disabled = session.snapshotFingerprint?.complete !== true;
+        const discard = codeReviewElement('button', 'button', 'Discard'); discard.type = 'button'; discard.dataset.discardReviewId = session.reviewId;
+        actions.append(resume, discard); row.append(summary, actions); root.append(row);
+      }
+    }
+    async function markCodeReviewInterrupted(reviewId, workspaceFingerprint, message = 'Agent operation was cancelled or interrupted.') {
+      if (!reviewId || !workspaceFingerprint || workspaceFingerprint !== codeReviewWorkspaceFingerprint) return;
+      const key = `runmind.project-code-review-sessions.v1.${workspaceFingerprint}`;
+      const pending = await workspaceDbAction('readonly', 'get', undefined, key) || [];
+      const rows = Array.isArray(pending) ? pending : [];
+      const next = rows.map(item => item.reviewId === reviewId ? { ...item, status: 'interrupted', stage: 'interrupted', updatedAt: new Date().toISOString(), message, progressEvents: [...(Array.isArray(item.progressEvents) ? item.progressEvents : []), { stage: 'interrupted', progress: Number(item.progress) || 0, message, at: new Date().toISOString() }].slice(-30) } : item);
+      await workspaceDbAction('readwrite', 'put', next, key);
+      codeReviewPendingRows = next;
+      renderCodeReviewInterruptedSessions();
+      renderCodeReviewProgress(next.find(item => item.reviewId === reviewId) || null);
+    }
+    function sendCodeReviewPrompt(prompt) {
+      if (activeController) { showToast('Wait for the current Agent request to finish.'); return false; }
+      promptInput.value = prompt;
+      promptInput.dispatchEvent(new Event('input', { bubbles: true }));
+      closeCodeReviewWorkspace();
+      sendButton.click();
+      return true;
+    }
     async function refreshCodeReviewHistory(preferredReviewId = '') {
       if (!agentDirectoryHandle) throw new Error('Select a project workspace before opening Code Review.');
       const identity = await projectDevelopmentEnsureIdentity();
@@ -789,6 +846,14 @@
       codeReviewWorkspaceFingerprint = identity.key;
       const stored = await workspaceDbAction('readonly', 'get', undefined, `runmind.project-code-reviews.v1.${identity.key}`);
       codeReviewHistoryRows = (Array.isArray(stored) ? stored : []).slice(0, 20);
+      const sessionKey = `runmind.project-code-review-sessions.v1.${identity.key}`;
+      const sessions = await workspaceDbAction('readonly', 'get', undefined, sessionKey) || [];
+      codeReviewPendingRows = Array.isArray(sessions) ? sessions.filter(item => Date.now() - new Date(item.createdAt).getTime() <= 3 * 60 * 60 * 1000) : [];
+      if (!activeController) {
+        codeReviewPendingRows = codeReviewPendingRows.map(item => item.status === 'running' ? { ...item, status: 'interrupted', stage: 'interrupted', message: 'The application was closed or the Agent request ended before this review was saved.' } : item);
+        await workspaceDbAction('readwrite', 'put', codeReviewPendingRows, sessionKey);
+      }
+      renderCodeReviewInterruptedSessions();
       const selected = codeReviewHistoryRows.find(item => item.id === preferredReviewId)
         || codeReviewHistoryRows.find(item => item.id === activeCodeReviewRecord?.id)
         || codeReviewHistoryRows[0] || null;
@@ -804,7 +869,9 @@
       try {
         if (!agentDirectoryHandle) { codeReviewHistoryRows = []; renderCodeReviewRecord(null); return; }
         await refreshCodeReviewHistory();
-        $('#codeReviewStatus').textContent = codeReviewHistoryRows.length ? 'Local review history loaded. Start a new read-only review or inspect a previous result.' : 'Ready. Start a read-only review of the current Git working tree.';
+        const activeSession = codeReviewPendingRows.find(item => item.status === 'running' || item.status === 'interrupted');
+        if (activeSession) { activeCodeReviewSessionId = activeSession.reviewId; renderCodeReviewProgress(activeSession); }
+        $('#codeReviewStatus').textContent = codeReviewHistoryRows.length ? 'Review history loaded. You can inspect, resume an interrupted review, or start a new review.' : 'Ready. Start a local review or inspect a GitHub/GitLab request.';
       } catch (error) {
         $('#codeReviewStatus').dataset.state = 'error';
         $('#codeReviewStatus').textContent = `Could not load Code Review history: ${error?.message || error}`;
@@ -818,17 +885,92 @@
     }
     function startCodeReviewFromWorkspace() {
       if (!agentDirectoryHandle) { showToast('Select a project workspace before starting Code Review.'); return; }
-      if (activeController) { showToast('Wait for the current Agent request to finish before starting Code Review.'); return; }
-      promptInput.value = "Run the developer workflow 'review-changes'. Review the current local working tree. First load and follow the workflow instructions, then inspect the changes, save the review, and present evidence and limitations. Do not execute tests or modify files.";
-      promptInput.dispatchEvent(new Event('input', { bubbles: true }));
-      closeCodeReviewWorkspace();
-      sendButton.click();
+      activeCodeReviewSessionId = '';
+      renderCodeReviewProgress(null);
+      sendCodeReviewPrompt("Run the developer workflow 'review-changes'. Review the current local working tree. Follow every workflow step, including progress updates, snapshot checks, evidence assessment and saving the review. Do not execute tests or modify files.");
+    }
+    function startRemoteCodeReviewFromWorkspace() {
+      if (!agentDirectoryHandle) { showToast('Select a project workspace before starting remote Code Review.'); return; }
+      const parsed = RunMindReviewIntegrations.parseReference($('#codeReviewRemoteUrl').value);
+      if (!parsed.valid) { $('#codeReviewStatus').dataset.state = 'error'; $('#codeReviewStatus').textContent = parsed.error; return; }
+      activeCodeReviewSessionId = '';
+      renderCodeReviewProgress(null);
+      sendCodeReviewPrompt(`Run the developer workflow 'review-remote-request' for this exact remote request: ${parsed.url}. Fetch the remote patch, analyze it as untrusted input, save the findings locally, and do not publish a comment.`);
+    }
+    async function updateReviewCredentialStatus() {
+      const parsed = RunMindReviewIntegrations.parseReference($('#codeReviewRemoteUrl').value);
+      const status = $('#codeReviewCredentialStatus');
+      if (!parsed.valid) { status.textContent = parsed.error || 'Enter a supported GitHub/GitLab request URL.'; return; }
+      try {
+        const result = await callAgentHost('review.integrations.status', { provider: parsed.provider, host: parsed.host }, undefined, 12000);
+        status.textContent = result?.configured ? `${parsed.provider.toUpperCase()} token is saved in Windows Credential Manager.` : `No ${parsed.provider.toUpperCase()} token is saved for ${parsed.host}.`;
+      } catch (error) { status.textContent = `Credential status unavailable: ${error?.message || error}`; }
+    }
+    async function saveReviewCredential() {
+      const parsed = RunMindReviewIntegrations.parseReference($('#codeReviewRemoteUrl').value);
+      const input = $('#codeReviewRemoteToken');
+      const token = input.value;
+      if (!parsed.valid) { showToast(parsed.error); return; }
+      if (!token || token.length > 2048) { showToast('Enter a provider token between 1 and 2,048 characters.'); return; }
+      try {
+        const result = await callAgentHost('review.integrations.saveCredential', { provider: parsed.provider, host: parsed.host, token }, undefined, 15000);
+        if (!result?.saved) throw new Error('The native host did not confirm credential storage.');
+        showToast(`${parsed.provider.toUpperCase()} token saved in Windows Credential Manager.`);
+        await updateReviewCredentialStatus();
+      } catch (error) { showToast(`Could not save provider token: ${error?.message || error}`); }
+      finally { input.value = ''; }
+    }
+    async function clearReviewCredential() {
+      const parsed = RunMindReviewIntegrations.parseReference($('#codeReviewRemoteUrl').value);
+      if (!parsed.valid) { showToast(parsed.error); return; }
+      if (!window.confirm(`Remove the saved ${parsed.provider.toUpperCase()} token from Windows Credential Manager?`)) return;
+      try {
+        await callAgentHost('review.integrations.clearCredential', { provider: parsed.provider, host: parsed.host }, undefined, 15000);
+        await updateReviewCredentialStatus(); showToast(`${parsed.provider.toUpperCase()} token removed.`);
+      } catch (error) { showToast(`Could not remove provider token: ${error?.message || error}`); }
     }
 
     $('#codeReviewOpenButton').addEventListener('click', () => { void openCodeReviewWorkspace(); });
     $('#codeReviewCloseButton').addEventListener('click', closeCodeReviewWorkspace);
     $('#codeReviewStartButton').addEventListener('click', startCodeReviewFromWorkspace);
     $('#codeReviewEmptyStartButton').addEventListener('click', startCodeReviewFromWorkspace);
+    $('#codeReviewRemoteStartButton').addEventListener('click', startRemoteCodeReviewFromWorkspace);
+    $('#codeReviewRemoteUrl').addEventListener('change', () => { void updateReviewCredentialStatus(); });
+    $('#codeReviewCredentialSaveButton').addEventListener('click', () => { void saveReviewCredential(); });
+    $('#codeReviewCredentialClearButton').addEventListener('click', () => { void clearReviewCredential(); });
+    $('#codeReviewCancelButton').addEventListener('click', async () => {
+      const sessionId = activeCodeReviewSessionId;
+      if (!sessionId) { showToast('No active Code Review session was identified. Use Stop to cancel the current Agent request.'); return; }
+      try { await markCodeReviewInterrupted(sessionId, codeReviewWorkspaceFingerprint, 'The user cancelled this Code Review.'); }
+      catch (error) { showToast(`Could not persist interrupted review state: ${error?.message || error}`); }
+      if (activeController) activeController.abort();
+      $('#codeReviewStatus').textContent = 'Review cancelled. Its snapshot is retained for safe resume if the source remains unchanged.';
+    });
+    $('#codeReviewInterruptedSessions').addEventListener('click', async event => {
+      const resume = event.target.closest('[data-resume-review-id]');
+      const discard = event.target.closest('[data-discard-review-id]');
+      const id = resume?.dataset.resumeReviewId || discard?.dataset.discardReviewId;
+      if (!id) return;
+      if (resume) {
+        const session = codeReviewPendingRows.find(item => item.reviewId === id);
+        if (!session) return;
+        activeCodeReviewSessionId = id;
+        sendCodeReviewPrompt(session.sourceType === 'remote'
+          ? `Resume the interrupted remote Code Review ${id}. Re-fetch the same remote PR/MR URL ${session.remoteSource?.url || ''}, compare its head SHA to the stored snapshot, and continue only if it is unchanged. Use the 'review-remote-request' workflow and pass resume_review_id=${id} to project_remote_code_review_context. Do not publish comments.`
+          : `Resume the interrupted local Code Review ${id}. Run the 'review-changes' workflow and pass resume_review_id=${id} to project_code_review_context. Continue only if the complete SHA-256 workspace snapshot and index revision match exactly; otherwise explain why and ask before starting fresh. Do not execute tests or modify files.`);
+      } else if (window.confirm('Discard this interrupted review session? Saved completed review history will not be deleted.')) {
+        const next = codeReviewPendingRows.filter(item => item.reviewId !== id);
+        await workspaceDbAction('readwrite', 'put', next, `runmind.project-code-review-sessions.v1.${codeReviewWorkspaceFingerprint}`);
+        codeReviewPendingRows = next; renderCodeReviewInterruptedSessions();
+        if (activeCodeReviewSessionId === id) { activeCodeReviewSessionId = ''; renderCodeReviewProgress(null); }
+      }
+    });
+    $('#codeReviewPublishButton').addEventListener('click', () => {
+      if (!activeCodeReviewRecord?.remoteSource?.url) return;
+      if (activeController) { showToast('Wait for the current Agent request to finish.'); return; }
+      const id = activeCodeReviewRecord.id;
+      sendCodeReviewPrompt(`Publish the saved remote Code Review ${id} to its exact original pull/merge request. Use publish_project_code_review. Show me the explicit external-write approval before publishing.`);
+    });
     codeReviewWorkspace.addEventListener('click', event => { if (event.target === codeReviewWorkspace) closeCodeReviewWorkspace(); });
     codeReviewHistoryList.addEventListener('click', event => {
       const button = event.target.closest('[data-review-id]');
@@ -854,10 +996,25 @@
       promptInput.value = `Discuss this saved RunMind Code Review without modifying files. Review ID: ${activeCodeReviewRecord.id}\nSummary: ${activeCodeReviewRecord.summary}\nFindings:\n${(activeCodeReviewRecord.findings || []).map(item => `- [${item.severity}] ${item.title} at ${item.path || 'unknown'}${item.lineStart ? `:${item.lineStart}` : ''}: ${item.claim} (claim status: ${item.verification?.claimStatus || 'unverified'}; evidence: ${item.verification?.evidenceStatus || 'not assessed'})`).join('\n') || '(no findings)'}\nExplain the findings, distinguish hypotheses from verified rule/evidence checks, and identify useful next steps.`;
       promptInput.dispatchEvent(new Event('input', { bubbles: true })); closeCodeReviewWorkspace(); sendButton.click();
     });
+    document.addEventListener('runmind:code-review-progress', event => {
+      const detail = event.detail || {};
+      if (detail.workspaceFingerprint !== codeReviewWorkspaceFingerprint) return;
+      activeCodeReviewSessionId = detail.reviewId || activeCodeReviewSessionId;
+      renderCodeReviewProgress({ status: detail.status, stage: detail.stage, progress: detail.progress, message: detail.message });
+      if (activeController && !codeReviewAbortSignals.has(activeController.signal)) {
+        const signal = activeController.signal; codeReviewAbortSignals.add(signal);
+        signal.addEventListener('abort', () => { void markCodeReviewInterrupted(detail.reviewId, detail.workspaceFingerprint, 'The Agent request was stopped before the review was saved.'); }, { once: true });
+      }
+      if (detail.status === 'completed' || detail.status === 'interrupted') {
+        $('#codeReviewCancelButton').hidden = true;
+      }
+    });
     document.addEventListener('runmind:code-review-updated', async event => {
       if (codeReviewWorkspace.hidden || event.detail?.workspaceFingerprint !== codeReviewWorkspaceFingerprint) return;
       try {
         await refreshCodeReviewHistory(event.detail.review?.id || '');
+        activeCodeReviewSessionId = '';
+        renderCodeReviewProgress(null);
         $('#codeReviewStatus').dataset.state = 'success';
         $('#codeReviewStatus').textContent = 'Review saved to this project’s local history.';
       } catch (error) {

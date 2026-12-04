@@ -21,8 +21,8 @@ function finding(overrides = {}) {
 }
 
 test('Code Review module exposes the expected stable API', () => {
-  assert.equal(review.version, 1);
-  for (const name of ['normalizePath', 'normalizeFinding', 'deduplicateFindings', 'buildReviewRecord', 'toMarkdown']) {
+  assert.equal(review.version, 2);
+  for (const name of ['normalizePath', 'normalizeFinding', 'deduplicateFindings', 'hashSnapshot', 'buildReviewRecord', 'toMarkdown']) {
     assert.equal(typeof review[name], 'function', `${name} should be exported`);
   }
 });
