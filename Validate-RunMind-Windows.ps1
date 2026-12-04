@@ -1,10 +1,7 @@
 [CmdletBinding()]
 param(
     [switch]$SkipBuild,
-    [switch]$SkipTests,
-    [switch]$RunCredentialManagerSmokeTest,
-    [switch]$RunProviderToolSmokeTests,
-    [switch]$RunRemoteReviewReadSmokeTests
+    [switch]$SkipTests
 )
 
 $ErrorActionPreference = 'Stop'
@@ -23,10 +20,8 @@ try {
         $node = Get-Command node -ErrorAction SilentlyContinue
         if ($null -eq $node) { throw 'Node.js 24+ is required. Install Node.js and reopen the terminal.' }
         $nodeVersionText = (& node --version).Trim()
-        if ($LASTEXITCODE -ne 0) { throw "Unable to read Node.js version: $nodeVersionText" }
-        $nodeVersionMatch = [regex]::Match($nodeVersionText, '^v(?<major>\d+)\.')
-        if (-not $nodeVersionMatch.Success) { throw "Unable to parse Node.js version: $nodeVersionText" }
-        $nodeMajor = [int]$nodeVersionMatch.Groups['major'].Value
+        if ($LASTEXITCODE -ne 0 -or $nodeVersionText -notmatch '^v(?<major>\d+)\.') { throw "Unable to read Node.js version: $nodeVersionText" }
+        $nodeMajor = [int]$Matches.major
         if ($nodeMajor -lt 24) { throw "Node.js 24 or later is required. Detected $nodeVersionText." }
         Write-Host "Node.js: $nodeVersionText" -ForegroundColor Green
     }
@@ -45,21 +40,6 @@ try {
         Write-Step 'Running the portable Node.js regression suite'
         & node --test --test-concurrency=1
         if ($LASTEXITCODE -ne 0) { throw "The Node.js test suite failed with exit code $LASTEXITCODE." }
-    }
-
-    if ($RunCredentialManagerSmokeTest) {
-        Write-Step 'Running Windows Credential Manager OS-level round-trip smoke test'
-        & (Join-Path $root 'Test-RunMind-CredentialManager.ps1')
-    }
-
-    if ($RunProviderToolSmokeTests) {
-        Write-Step 'Testing real Ollama and LM Studio tool-call capabilities'
-        & (Join-Path $root 'Test-RunMind-ProviderCapabilities.ps1') -Provider Both
-    }
-
-    if ($RunRemoteReviewReadSmokeTests) {
-        Write-Step 'Testing authenticated, read-only GitHub/GitLab review retrieval'
-        & (Join-Path $root 'Test-RunMind-RemoteReviewProviders.ps1')
     }
 
     if (-not $SkipBuild) {
@@ -83,7 +63,7 @@ try {
         Assert-File ("Release\GitHub-Releases\{0}-{1}.zip" -f $hostName, $releaseVersion)
     }
 
-    Write-Host "`n[SUCCESS] Portable tests, Release x64 outputs and four GitHub release ZIP checks completed. Optional smoke tests run: CredentialManager=$RunCredentialManagerSmokeTest ProviderTools=$RunProviderToolSmokeTests RemoteReviewReads=$RunRemoteReviewReadSmokeTests. No host was installed." -ForegroundColor Green
+    Write-Host "`n[SUCCESS] Portable tests, Release x64 outputs and four GitHub release ZIP checks completed. No host was installed." -ForegroundColor Green
 }
 finally {
     Pop-Location

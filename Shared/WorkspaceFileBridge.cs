@@ -7,7 +7,6 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Security;
-using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 
@@ -99,54 +98,6 @@ public sealed partial class AgentHostBridge
             return new { exists = true, kind = "file", name = info.Name, size = info.Length, lastModifiedMs = info.LastWriteTimeUtc.Ticks / TimeSpan.TicksPerMillisecond };
         }
         return new { exists = false, kind = "missing", name = Path.GetFileName(path), size = 0L, lastModifiedMs = 0L };
-    }
-
-    private object WorkspaceFileHashes(JsonElement args)
-    {
-        var root = RequireWorkspaceRoot(ReadString(args, "contextId", 64), ReadString(args, "workspaceId", 64));
-        var requested = ReadStringArray(args, "paths", 12, 240);
-        if (requested.Count == 0) throw new InvalidDataException("At least one workspace-relative evidence path is required.");
-        const long maximumPerFile = 8L * 1024 * 1024;
-        const long maximumAggregate = 24L * 1024 * 1024;
-        var consumed = 0L;
-        var results = new List<object>(requested.Count);
-        foreach (var relative in requested.Distinct(StringComparer.OrdinalIgnoreCase))
-        {
-            var path = WorkspaceCombine(root, relative);
-            if (!File.Exists(path) || IsReparsePoint(path))
-            {
-                results.Add(new { path = relative, complete = false, hashStatus = "unavailable", reason = "missing-or-reparse-point", size = 0L, lastModifiedMs = 0L, sha256 = (string?)null });
-                continue;
-            }
-            var before = new FileInfo(path);
-            var size = before.Length;
-            var modified = before.LastWriteTimeUtc.Ticks / TimeSpan.TicksPerMillisecond;
-            if (size > maximumPerFile || consumed + size > maximumAggregate)
-            {
-                results.Add(new { path = relative, complete = false, hashStatus = "limit-exceeded", reason = size > maximumPerFile ? "file-over-8-mib" : "aggregate-over-24-mib", size, lastModifiedMs = modified, sha256 = (string?)null });
-                continue;
-            }
-            consumed += size;
-            string hash;
-            try
-            {
-                using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 128 * 1024, FileOptions.SequentialScan);
-                var digest = SHA256.HashData(stream);
-                var after = new FileInfo(path);
-                var stable = after.Exists && after.Length == size && after.LastWriteTimeUtc.Ticks / TimeSpan.TicksPerMillisecond == modified;
-                hash = Convert.ToHexString(digest).ToLowerInvariant();
-                results.Add(new { path = relative, complete = stable, hashStatus = stable ? "hashed" : "changed-during-hash", reason = stable ? (string?)null : "file-changed-during-hash", size, lastModifiedMs = modified, sha256 = stable ? hash : null });
-            }
-            catch (IOException)
-            {
-                results.Add(new { path = relative, complete = false, hashStatus = "unavailable", reason = "read-failed", size, lastModifiedMs = modified, sha256 = (string?)null });
-            }
-            catch (UnauthorizedAccessException)
-            {
-                results.Add(new { path = relative, complete = false, hashStatus = "unavailable", reason = "access-denied", size, lastModifiedMs = modified, sha256 = (string?)null });
-            }
-        }
-        return new { algorithm = "SHA-256", complete = results.Count == requested.Distinct(StringComparer.OrdinalIgnoreCase).Count() && results.All(item => item.GetType().GetProperty("complete")?.GetValue(item) as bool? == true), files = results, requested = requested.Count, processed = results.Count, hashedBytes = consumed, maximumFileBytes = maximumPerFile, maximumAggregateBytes = maximumAggregate };
     }
 
     private object WorkspaceDirectoryList(JsonElement args)

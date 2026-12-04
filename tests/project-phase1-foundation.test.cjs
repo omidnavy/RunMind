@@ -201,12 +201,9 @@ test('Agent task requests reject provider/model drift against the frozen executi
   assert.match(runtime, /active provider endpoint changed after this task started/);
   assert.match(runtime, /generation: Object\.freeze\(/);
   assert.match(runtime, /connection: selection\.connection/);
-  assert.match(runtime, /evidenceFiles: evidenceSnapshot\.files/);
-  assert.match(runtime, /captureProjectEvidenceSnapshot\(retrieval, signal\)/);
-  assert.match(runtime, /snapshotDigest/);
-  assert.match(runtime, /contentSha256/);
+  assert.match(runtime, /evidenceFiles: \(retrieval\.selectedFiles \|\| \[\]\)\.map/);
   assert.match(runtime, /RunMindP4\.createExecutionSnapshot/);
   assert.match(runtime, /updateAgentTaskCheckpoint\(taskCheckpoint\.id, \{ stage: 'context-ready'.*executionSnapshot \}\)/);
-  assert.match(workflow, /if \(patch\.executionSnapshot\) \{\s*const nextSnapshot = RunMindP4\.normalizeExecutionSnapshot/);
+  assert.match(workflow, /patch\.executionSnapshot\) item\.executionSnapshot = RunMindP4\.normalizeExecutionSnapshot/);
   assert.match(development, /executionSnapshot: typeof RunMindP4 !== 'undefined' \? RunMindP4\.normalizeExecutionSnapshot/);
 });

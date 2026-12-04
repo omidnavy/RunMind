@@ -3,14 +3,14 @@
     const WORKFLOW_PARALLEL_SAFE_TOOLS = new Set([
       'current_datetime', 'calculate', 'regex_test', 'diagnose_connection', 'validate_json_schema', 'read_pdf',
       'inspect_archive', 'infer_dataset_schema', 'fetch_webpage', 'web_search', 'list_files', 'read_file',
-      'search_files', 'file_info', 'checksum_file', 'compare_files', 'project_overview', 'project_search', 'project_index_overview', 'project_validate', 'project_understanding', 'project_diagnostics', 'verify_project_findings', 'project_mission_control', 'project_test_impact', 'project_release_readiness', 'project_development_review', 'project_build_test_intelligence', 'project_agent_change_audit', 'validate_json',
+      'search_files', 'file_info', 'checksum_file', 'compare_files', 'project_overview', 'project_search', 'project_index_overview', 'project_validate', 'project_understanding', 'project_diagnostics', 'project_mission_control', 'project_test_impact', 'project_release_readiness', 'project_development_review', 'project_build_test_intelligence', 'project_agent_change_audit', 'validate_json',
       'validate_dataset', 'verify_artifact', 'analyze_csv', 'compare_datasets', 'generate_statistics', 'compare_folders',
       'image_metadata', 'read_image', 'extract_links', 'extract_metadata', 'extract_tables', 'read_sitemap',
       'read_rss_feed', 'page_to_markdown', 'compare_webpages', 'project_change_impact', 'development_session_timeline'
     ]);
     const WORKFLOW_READ_APPROVAL_TOOLS = new Set([
       'fetch_webpage','web_search','research_topic','list_files','read_file','search_files','file_info','checksum_file',
-      'compare_files','project_overview','project_search','project_index_overview','project_validate','project_understanding','project_diagnostics','verify_project_findings','project_mission_control','project_test_impact','project_release_readiness','project_development_review','project_build_test_intelligence','project_agent_change_audit','validate_json','validate_json_schema','validate_dataset','verify_artifact','read_pdf','inspect_archive',
+      'compare_files','project_overview','project_search','project_index_overview','project_validate','project_understanding','project_diagnostics','project_mission_control','project_test_impact','project_release_readiness','project_development_review','project_build_test_intelligence','project_agent_change_audit','validate_json','validate_json_schema','validate_dataset','verify_artifact','read_pdf','inspect_archive',
       'infer_dataset_schema','analyze_csv','compare_datasets','generate_statistics','compare_folders','read_image',
       'image_metadata','extract_links','extract_metadata','extract_tables','read_sitemap','read_rss_feed',
       'page_to_markdown','check_links','compare_webpages','crawl_website','project_change_impact','development_session_timeline'
@@ -46,7 +46,7 @@
     globalThis.restoreProjectAgentTaskCheckpoints = restoreProjectAgentTaskCheckpoints;
     function createAgentTaskCheckpoint(request, selection, resumedFrom = '') {
       const now = new Date().toISOString();
-      const checkpoint = { id: crypto.randomUUID(), task: RunMindP4.redactText(request, 1800), workspaceId: String(workspaceContext?.id || ''), status: 'running', stage: 'starting', summary: 'Task accepted; no tool operations recorded yet.', plan: [], operationIds: [], resumedFrom, snapshotComparison: null, provider: String(selection?.provider || ''), model: String(selection?.model || '').slice(0, 120), createdAt: now, updatedAt: now, completedAt: '' };
+      const checkpoint = { id: crypto.randomUUID(), task: RunMindP4.redactText(request, 1800), workspaceId: String(workspaceContext?.id || ''), status: 'running', stage: 'starting', summary: 'Task accepted; no tool operations recorded yet.', plan: [], operationIds: [], resumedFrom, provider: String(selection?.provider || ''), model: String(selection?.model || '').slice(0, 120), createdAt: now, updatedAt: now, completedAt: '' };
       agentTaskCheckpoints.push(checkpoint); agentTaskCheckpoints = agentTaskCheckpoints.slice(-AGENT_TASK_CHECKPOINT_LIMIT);
       activeAgentCheckpointId = checkpoint.id; persistAgentTaskCheckpoints(); renderAgentTaskCheckpoints();
       return checkpoint;
@@ -56,14 +56,7 @@
       if (patch.stage != null) item.stage = RunMindP4.redactText(patch.stage, 100);
       if (patch.summary != null) item.summary = RunMindP4.redactText(patch.summary, 1400);
       if (patch.plan) item.plan = RunMindP4.normalizeCheckpoint({ ...item, plan: patch.plan }).plan;
-      if (patch.executionSnapshot) {
-        const nextSnapshot = RunMindP4.normalizeExecutionSnapshot(patch.executionSnapshot);
-        if (item.resumedFrom && !item.snapshotComparison) {
-          const source = agentTaskCheckpoints.find(row => row.id === item.resumedFrom);
-          if (source?.executionSnapshot) item.snapshotComparison = RunMindP4.compareExecutionSnapshots(source.executionSnapshot, nextSnapshot);
-        }
-        item.executionSnapshot = nextSnapshot;
-      }
+      if (patch.executionSnapshot) item.executionSnapshot = RunMindP4.normalizeExecutionSnapshot(patch.executionSnapshot);
       if (patch.operationIds) item.operationIds = [...new Set([...item.operationIds, ...patch.operationIds])].slice(-60);
       if (patch.status) item.status = patch.status;
       item.updatedAt = new Date().toISOString();

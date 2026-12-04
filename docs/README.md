@@ -13,9 +13,6 @@ This index is the map for the maintained RunMind guides. Start with the [reposit
 - [Advanced intelligence and extensibility](product/ADVANCED-INTELLIGENCE-AND-EXTENSIBILITY.md) — Change Impact Explorer, Development Session Timeline, System Intelligence, orchestration, MCP, Skills, adapters, and Runner plugins.
 - [Project understanding and diagnostics](product/PROJECT-UNDERSTANDING-AND-DIAGNOSTICS.md) — project indexing, architecture, and diagnostic summaries.
 - [Project Mission Control](product/PROJECT-MISSION-CONTROL.md) — project health and workflow context.
-- [Phase 2 — Independent Verification Engine](project/PHASE-2-INDEPENDENT-VERIFICATION.md) — deterministic diagnostics rechecks, evidence integrity, verification status semantics, and limits.
-- [Phase 3 — Build & Test Intelligence](project/PHASE-3-BUILD-TEST-INTELLIGENCE.md) — change-aware target recommendations, fixed executors, approval boundaries, and validation limits.
-- [Phase 4 — Code Review](project/PHASE-4-CODE-REVIEW.md) — local and remote Git review workflows, evidence integrity, saved findings, progress recovery, provider credentials and publishing boundaries.
 - [Change Impact Explorer v2](product/CHANGE-IMPACT-EXPLORER-V2.md) — Git-aware change analysis, evidence, and confidence semantics.
 - [Unified workspace selection](product/UNIFIED-WORKSPACE-SELECTION.md) — workspace identity and shared-host behavior.
 
@@ -52,13 +49,9 @@ This index is the map for the maintained RunMind guides. Start with the [reposit
 
 ## Project status and releases
 
-- [3.6.0 validation report](project/3.6.0-VALIDATION-REPORT.md) — full portable-test, version and clean-archive validation results.
 - [Build and validation status](project/BUILD-STATUS.md) — current source-level checks, Windows certification status, and open release gates.
-- [Phase 2 validation report](project/PHASE-2-VALIDATION-REPORT.md) — portable tests and remaining Windows acceptance requirements.
-- [Phase 3 validation report](project/PHASE-3-VALIDATION-REPORT.md) — build/test recommendation and execution regression checks, plus Windows acceptance requirements.
-- [Phase 4 validation report](project/PHASE-4-VALIDATION-REPORT.md) — Code Review UI/tool contracts and remaining Windows acceptance requirements.
 - [Roadmap](../ROADMAP.md) — remaining priorities and future candidates.
-- [RunMind 3.6.0 release notes](releases/3.6.0-RELEASE-NOTES.md)
+- [RunMind 3.5.0 release notes](releases/3.5.0-RELEASE-NOTES.md)
 - [RunMind 3.4.1 release notes](releases/3.4.1-RELEASE-NOTES.md)
 - [RunMind 3.4.0 release notes](releases/3.4.0-RELEASE-NOTES.md) — previous feature release.
 - [Changelog](../CHANGELOG.md) — product-level milestone history.

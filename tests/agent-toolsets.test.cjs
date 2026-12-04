@@ -24,8 +24,6 @@ function createContext() {
     agentDirectoryHandle: {},
     deepResearchEnabled: true,
     mcpToolRoutes: new Map([['mcp_server_tool', {}]]),
-    mcpRuntime: new Map([['server-a', { tools: [] }]]),
-    mcpServers: new Map([['server-a', { enabled: true }]]),
     activeToolDefinitions: [],
     document: { getElementById: () => null },
     window: { confirm: () => true },
@@ -40,7 +38,6 @@ function createContext() {
     rebuildActiveToolDefinitions: () => {}
   });
   vm.runInContext(source, context);
-  vm.runInContext("mcpRuntime = new Map([['server-a', { tools: [] }]]); mcpServers = new Map([['server-a', { enabled: true }]]);", context);
   return context;
 }
 
@@ -97,18 +94,6 @@ test('tool report distinguishes configured, available and actually exposed tools
   assert.equal(fetch.lastResult, 'completed');
   assert.equal(report.exposed, 1);
   assert.equal(report.executed, 1);
-});
-
-
-test('MCP generic discovery, schema and execution tools remain enabled without direct per-tool routes', () => {
-  const context = createContext();
-  for (const name of ['mcp_list_knowledge', 'mcp_search_knowledge', 'mcp_get_tool_schema', 'mcp_execute_tool']) {
-    assert.equal(context.isAgentToolEnabled(name), true, `${name} should remain available through the generic MCP route`);
-  }
-  context.mcpServers.get('server-a').enabled = false;
-  for (const name of ['mcp_list_knowledge', 'mcp_search_knowledge', 'mcp_get_tool_schema', 'mcp_execute_tool']) {
-    assert.equal(context.isAgentToolEnabled(name), false, `${name} should be unavailable when all MCP servers are disabled`);
-  }
 });
 
 test('Agent Toolsets UI exposes editable presets, group controls and individual tool controls', () => {

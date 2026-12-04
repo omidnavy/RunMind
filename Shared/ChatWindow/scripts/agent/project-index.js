@@ -1454,7 +1454,6 @@
       const packageRecords = [];
       for (const item of index.manifests || []) {
         if (item.path.toLowerCase().endsWith('package.json')) {
-          if (item.textTruncated || item.manifestTruncated) continue;
           try {
             const data = JSON.parse(item.text);
             if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('package.json must contain a JSON object.');
@@ -1469,7 +1468,6 @@
             if (data.packageManager && !/^(?:npm|pnpm|yarn|bun)@/i.test(data.packageManager)) add('unsupported-package-manager-declaration', 'warning', `Unrecognized packageManager declaration '${String(data.packageManager).slice(0, 100)}'.`, [item.path]);
           } catch (error) { add('invalid-package-json', 'error', `Invalid package.json: ${String(error.message || error).slice(0, 240)}`, [item.path]); }
         } else if (item.path.toLowerCase().endsWith('.json')) {
-          if (item.textTruncated || item.manifestTruncated) continue;
           try { JSON.parse(item.text); } catch (error) { add('invalid-json-manifest', 'error', `Invalid JSON manifest: ${String(error.message || error).slice(0, 240)}`, [item.path]); }
         }
       }
@@ -1500,11 +1498,7 @@
       if (unresolved.length) add('unresolved-imports', 'warning', `${unresolved.length} local/package import bindings remain unresolved by static analysis.`, unresolved.slice(0, 20).map(item => `${item.from}: ${item.source}`));
       const cycles = index.importGraph?.circularDependencies || [];
       if (cycles.length) add('circular-dependencies', 'warning', `${cycles.length} circular dependency groups were detected.`, cycles.slice(0, 20).map(item => item.join(' → ')));
-      const truncatedPaths = [...new Set([
-        ...(index.files || []).filter(file => file.textTruncated || file.analysisSourceTruncated || file.manifestTruncated).map(file => file.path),
-        ...(index.manifests || []).filter(item => item.textTruncated || item.manifestTruncated).map(item => item.path)
-      ])];
-      if (index.stats?.truncated || truncatedPaths.length) add('index-truncated', 'warning', `Project index is partial: ${index.stats?.reason || (truncatedPaths.length ? 'one or more indexed records were truncated' : 'scan limit reached')}.`, truncatedPaths);
+      if (index.stats?.truncated) add('index-truncated', 'warning', `Project index is partial: ${index.stats.reason || 'scan limit reached'}.`);
       const configs = (index.files || []).map(file => file.path).filter(path => /(?:^|\/)(?:tsconfig(?:\.[^/]+)?\.json|eslint\.config\.[^/]+|\.eslintrc(?:\.[^/]+)?|biome\.jsonc?|stylelint\.config\.[^/]+|playwright\.config\.[^/]+|vite\.config\.[^/]+|webpack\.config\.[^/]+)$/i.test(path));
       if (configs.length) add('tooling-configurations', 'info', `${configs.length} JavaScript/TypeScript tooling configuration files were found.`, configs);
       const hasTypeScript = (index.files || []).some(file => file.language === 'typescript');
@@ -1910,9 +1904,8 @@
         ageMs = getIndexAge(index.updatedAt);
       }
 
-      const rawDiagnostics = projectIndexBuildDiagnostics(index);
-      const diagnostics = typeof RunMindVerification !== 'undefined' ? RunMindVerification.verifyProjectDiagnostics(index, rawDiagnostics) : rawDiagnostics;
-      const readiness = projectIndexBuildReleaseReadiness(index, rawDiagnostics);
+      const diagnostics = projectIndexBuildDiagnostics(index);
+      const readiness = projectIndexBuildReleaseReadiness(index, diagnostics);
       const understanding = projectIndexBuildUnderstanding(index);
       const normalizedChangedPaths = [...new Set((Array.isArray(changedPaths) ? changedPaths : [])
         .map(value => String(value || '').trim()).filter(Boolean))].slice(0, 100);
@@ -2000,7 +1993,7 @@
         statusExplanation: status === 'blocked' ? 'Static blockers or diagnostic errors require review.' : status === 'incomplete' ? 'Evidence is stale or the project scan is partial; refresh/review coverage before relying on this assessment.' : status === 'attention' ? 'No hard static blocker was found, but warnings or architecture risks need review.' : 'No issues were found by the available static checks; this is not release approval.',
         index: indexCompleteness,
         projectUnderstanding: architecture,
-        diagnostics: { status: diagnostics.status, summary: diagnostics.summary, checks: diagnostics.checks.slice(0, 50), verification: diagnostics.verification || null, packageManager: diagnostics.packageManager, lockfiles: diagnostics.lockfiles, testFilesFound: diagnostics.testFilesFound, toolingConfigurations: diagnostics.toolingConfigurations, execution: diagnostics.execution },
+        diagnostics: { status: diagnostics.status, summary: diagnostics.summary, checks: diagnostics.checks.slice(0, 50), packageManager: diagnostics.packageManager, lockfiles: diagnostics.lockfiles, testFilesFound: diagnostics.testFilesFound, toolingConfigurations: diagnostics.toolingConfigurations, execution: diagnostics.execution },
         releaseReadiness: { status: readiness.status, summary: readiness.summary, checks: readiness.checks, packageManager: readiness.packageManager, suggestedCommands: readiness.suggestedCommands, executionPerformed: false, notVerified: readiness.notVerified, note: readiness.note },
         testImpact: impact ? { available: true, summary: impact.summary, changedPaths: impact.changedPaths, matchedChangedPaths: impact.matchedChangedPaths, analyzedChangedPaths: impact.analyzedChangedPaths, unanalysedChangedPaths: impact.unanalysedChangedPaths, unknownChangedPaths: impact.unknownChangedPaths, impactedModuleCount: impact.impactedModuleCount, tests: impact.tests.slice(0, 100), executionPerformed: false, note: impact.note } : { available: false, message: 'Supply workspace-relative changed_paths to calculate impacted tests. Git changes are not inferred.' },
         nextActions,

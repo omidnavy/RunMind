@@ -1,4 +1,4 @@
-#nullable enable
+﻿#nullable enable
 
 using System;
 using System.Collections.Concurrent;
@@ -172,15 +172,6 @@ public sealed partial class AgentHostBridge : IDisposable
             "process.workspace.status" => Task.FromResult(ProcessWorkspaceStatus(ReadString(args, "contextId", 64))),
             "process.workspace.clear" => Task.FromResult(ClearProcessWorkspace(ReadString(args, "contextId", 64))),
             "workspace.fs.stat" => Task.FromResult(WorkspaceFileStat(args)),
-            "workspace.fs.hash" => Task.FromResult(WorkspaceFileHashes(args)),
-            "review.integrations.status" => Task.FromResult(ReviewIntegrationStatus(args)),
-            "review.integrations.saveCredential" => Task.FromResult(ReviewIntegrationSaveCredential(args)),
-            "review.integrations.clearCredential" => Task.FromResult(ReviewIntegrationClearCredential(args)),
-            "review.integrations.fetch" => ReviewIntegrationFetchAsync(args, cancellationToken),
-            "review.integrations.publish" => ReviewIntegrationPublishAsync(args, cancellationToken),
-            "mcp.credentials.save" => Task.FromResult(McpCredentialSave(args)),
-            "mcp.credentials.read" => Task.FromResult(McpCredentialRead(args)),
-            "mcp.credentials.clear" => Task.FromResult(McpCredentialClear(args)),
             "workspace.fs.list" => Task.FromResult(WorkspaceDirectoryList(args)),
             "workspace.fs.mkdir" => Task.FromResult(WorkspaceDirectoryCreate(args)),
             "workspace.fs.remove" => Task.FromResult(WorkspaceEntryRemove(args)),

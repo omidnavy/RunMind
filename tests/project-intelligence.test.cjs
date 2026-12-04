@@ -65,26 +65,6 @@ test('Project Diagnostics detects invalid package manifests and lockfile conflic
   assert.ok(result.checks.some(item => item.id === 'package-manager-conflict' && item.severity === 'error'));
 });
 
-test('Project Diagnostics reports partial indexed records without treating truncated manifests as malformed JSON', () => {
-  const project = fixture();
-  project.stats.truncated = false;
-  project.manifests[0].text = '{ truncated';
-  project.manifests[0].manifestTruncated = true;
-  project.files.push({ path: 'settings.json', language: 'json', text: '{ truncated', textTruncated: true });
-  const result = context.__diagnostics(project);
-  assert.ok(result.checks.some(item => item.id === 'index-truncated'));
-  assert.ok(!result.checks.some(item => item.id === 'invalid-package-json'));
-  assert.ok(!result.checks.some(item => item.id === 'invalid-json-manifest'));
-});
-
-test('Project Diagnostics keeps a declared build script check even when its value is malformed', () => {
-  const project = fixture();
-  project.manifests[0].text = JSON.stringify({ name: 'fixture', scripts: { build: 42, test: 'node --test' } });
-  const result = context.__diagnostics(project);
-  assert.ok(result.checks.some(item => item.id === 'invalid-package-script'));
-  assert.ok(result.checks.some(item => item.id === 'script-build'));
-});
-
 test('Project Diagnostics detects package-lock metadata mismatch and malformed package scripts', () => {
   const project = fixture();
   project.manifests.push({ path: 'package-lock.json', text: JSON.stringify({ name: 'wrong-name', version: '9.9.9', lockfileVersion: 3 }) });

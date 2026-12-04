@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <strong>Version 3.6.0</strong> · Windows 11 x64 · .NET 10 · C# and JavaScript · MIT License
+  <strong>Version 3.5.0</strong> · Windows 11 x64 · .NET 10 · C# and JavaScript · MIT License
 </p>
 
 <p align="center">
@@ -18,8 +18,6 @@
   <a href="./docs/README.md">Documentation</a> ·
   <a href="./CHANGELOG.md">Changelog</a> ·
   <a href="./ROADMAP.md">Roadmap</a>
-  <a target="_blank" href="https://omid.navy/runmind">RunMind Website</a>
-
 </p>
 
 ---
@@ -28,13 +26,13 @@ RunMind connects the model provider you choose — local or remote — to a shar
 
 It is designed to work with local model servers such as **Ollama** and **LM Studio**, while remaining compatible with configured OpenAI-compatible endpoints and remote integrations. RunMind itself is a Windows desktop application; local inference does not make every optional integration offline.
 
-> **Release status — 3.6.0:** Host and package version metadata is aligned across all four hosts. This is a source release snapshot, not a claim of completed Windows certification. Build, install, WebView2, PowerToys, MSIX and native-action acceptance must still be completed on the target Windows installation. See [Build and validation status](./docs/project/BUILD-STATUS.md).
+> **Release status — 3.5.0:** Host and package version metadata is aligned across all four hosts. This is a source release snapshot, not a claim of completed Windows certification. Build, install, WebView2, PowerToys, MSIX and native-action acceptance must still be completed on the target Windows installation. See [Build and validation status](./docs/project/BUILD-STATUS.md).
 
 ## At a glance
 
 | Area | What RunMind provides |
 |---|---|
-| **Project-aware Agent** | Workspace indexing, ranked project context, diagnostic verification, change-aware build/test recommendations, bounded file operations, Git-aware review, change-impact analysis, checkpoints and recovery review. |
+| **Project-aware Agent** | Workspace indexing, project understanding, bounded file operations, Git-aware review, change-impact analysis, checkpoints and recovery review. |
 | **Deep Research** | Research plans, SearXNG search, source retrieval, evidence excerpts, model-assisted claim/source assessment and Markdown export. |
 | **Developer workflows** | Node.js debugging/profiling, Playwright browser workflows, API/OpenAPI testing, development-server management and SQLite inspection. |
 | **Windows System Manager** | Permission-controlled application, process, service, task, event, network, storage, security and container operations. |
@@ -44,13 +42,13 @@ It is designed to work with local model servers such as **Ollama** and **LM Stud
 
 ## See RunMind
 
-The repository includes real product captures from earlier development iterations. They are kept here as visual references rather than represented as pixel-current 3.6.0 screenshots; some launcher captures still show the predecessor **LocalLLM** label. The source archive does not contain a fresh, Windows-captured 3.6.0 screenshot set.
+The repository includes real product captures from earlier development iterations. They are kept here as visual references rather than represented as pixel-current 3.5.0 screenshots; some launcher captures still show the predecessor **LocalLLM** label. The source archive does not contain a fresh, Windows-captured 3.5.0 screenshot set.
 
 ### Workspace and Agent
 
 ![RunMind workspace with an Agent conversation, tool activity and research results](./screenshots/README-Workspace.png)
 
-*Earlier workspace capture. The 3.6.0 codebase continues the shared workspace and Agent experience; exact layout and labels may differ.*
+*Earlier workspace capture. The 3.5.0 codebase continues the shared workspace and Agent experience; exact layout and labels may differ.*
 
 ### Launcher and quick-answer experience — historical captures
 
@@ -60,7 +58,7 @@ The repository includes real product captures from earlier development iteration
 
 ![Historical launcher result over a twilight desktop background](./screenshots/Screenshot-3.png)
 
-*These three captures predate the RunMind rebrand and are included for historical UI context. They are not screenshots of a verified 3.6.0 Windows installation.*
+*These three captures predate the RunMind rebrand and are included for historical UI context. They are not screenshots of a verified 3.5.0 Windows installation.*
 
 ## The four Windows hosts
 
@@ -79,7 +77,7 @@ Runner does not expose workspace access, file attachments, developer tools, MCP,
 
 ### Project-aware Agent
 
-Select a local workspace and ask the Agent to inspect and work with project context. Available workflows include project understanding and diagnostics, evidence verification, Build & Test Intelligence, Git review, bounded file operations, development intelligence, and the **Change Impact Explorer**.
+Select a local workspace and ask the Agent to inspect and work with project context. Available workflows include project understanding and diagnostics, Git review, bounded file operations, development intelligence, and the **Change Impact Explorer**.
 
 Change Impact Explorer correlates Git changes with supported symbols, imports, reverse dependencies, local asset references, candidate tests and available coverage evidence. Its risk and confidence output is evidence-based and heuristic: it cannot discover every runtime dependency, execute the suggested tests, or prove that a change is safe. Review its evidence and limitations in the [Change Impact Explorer guide](./docs/product/CHANGE-IMPACT-EXPLORER-V2.md).
 
@@ -185,7 +183,7 @@ The validation script builds and checks release outputs; it does not install hos
 
 ## Versioning
 
-**Current source version: `3.6.0`.** Standalone, Runner, PowerToys Run and Command Palette all declare `3.6.0`; the PowerToys Run plugin and Runner installer metadata use `3.6.0`; MCP client identification reports `3.6.0`; and the Command Palette MSIX project/package identity uses `3.6.0.0`. The MSIX's four-part format is the Windows package equivalent of the three-part product version. The 3.6.0 line completes the resumable local and remote Code Review lifecycle and adds explicitly approved GitHub.com/GitLab.com comment publishing adapters.
+**Current source version: `3.5.0`.** The four host projects use `3.5.0`; the PowerToys Run plugin and Runner installer metadata use `3.5.0`; MCP client identification reports `3.5.0`; and the Command Palette MSIX project/package identity uses `3.5.0.0`. The MSIX's four-part format is the Windows package equivalent of the three-part product version.
 
 Version metadata alignment is covered by a regression test. Generated assembly/package metadata and actual Windows installation/update behavior still require verification on Windows.
 
@@ -201,14 +199,10 @@ Version metadata alignment is covered by a regression test. Generated assembly/p
 - [Runner implementation](./docs/runner/RUNNER-IMPLEMENTATION.md) — restricted host scope, search pipeline and Standalone handoff.
 - [Security and privacy](./docs/security/SECURITY-AND-PRIVACY.md) — credential storage, data flows and execution boundaries.
 - [Build and validation status](./docs/project/BUILD-STATUS.md) — current checks and outstanding Windows release gates.
-- [RunMind 3.6.0 release notes](./docs/releases/3.6.0-RELEASE-NOTES.md) · [3.4.0 release notes](./docs/releases/3.4.0-RELEASE-NOTES.md) · [Changelog](./CHANGELOG.md).
+- [RunMind 3.5.0 release notes](./docs/releases/3.5.0-RELEASE-NOTES.md) · [3.4.0 release notes](./docs/releases/3.4.0-RELEASE-NOTES.md) · [Changelog](./CHANGELOG.md).
 - [Roadmap](./ROADMAP.md) — remaining priorities and future candidates.
 - [Historical archive](./docs/archive/README.md) — milestone audits, acceptance checklists and historical validation reports.
 
 ## License
 
 RunMind is provided under the [MIT License](./LICENSE.txt).
-
-## Read More
-[INITIAL RELEASE STORY](https://omid.navy/posts/284/runmind-opensource-agentic-ai-assistant-for-windows).
-

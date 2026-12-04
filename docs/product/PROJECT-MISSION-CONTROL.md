@@ -18,7 +18,7 @@ Project Mission Control is RunMind's read-only project control center. It aggreg
 | Overall status | `blocked`, `attention`, `incomplete` or `static-checks-passed`, with an explanation. A static pass is not release approval. |
 | Index | Root, timestamp, age, freshness, indexed/scanned counts, bytes read, reused/removed/skipped counts, truncation reason and refresh outcome. |
 | Project Understanding | Module boundaries, entry-point candidates, local import edges, resolved/unresolved bindings, high-coupling examples, circular dependency paths and parser coverage. |
-| Project Diagnostics | Static manifest, package-manager/lockfile, script, test-discovery, configuration and import-graph checks with severity, evidence paths and independent verification status/confidence. |
+| Project Diagnostics | Static manifest, package-manager/lockfile, script, test-discovery, configuration and import-graph checks with severity and evidence paths. |
 | Release Readiness | Each static criterion, package-manager/build/test script suggestions, and gates not verified by static analysis. Suggested commands are not executed. |
 | Test Impact | Optional changed paths, analyzed/unanalysed/unknown inputs, affected module count, test candidates and direct/high, transitive/medium or filename-only/low confidence. |
 | Recommended next actions | De-duplicated findings ordered critical → high → medium → low, with source area and supporting paths. |
@@ -41,7 +41,7 @@ High-coupling modules are a heuristic and are surfaced as review recommendations
 
 ## Agent use
 
-Call `project_mission_control` with an optional `changed_paths` array containing workspace-relative paths. The report returns structured evidence and a verification summary for supported diagnostics. Use `project_understanding`, `project_diagnostics`, `verify_project_findings`, `project_test_impact` or `project_release_readiness` to investigate individual sections more deeply. Always cite exact workspace-relative paths and differentiate static facts, inferred candidates and unverified operational claims.
+Call `project_mission_control` with an optional `changed_paths` array containing workspace-relative paths. The report returns structured evidence. Use `project_understanding`, `project_diagnostics`, `project_test_impact` or `project_release_readiness` to investigate individual sections more deeply. Always cite exact workspace-relative paths and differentiate static facts, inferred candidates and unverified operational claims.
 
 Do not infer changed paths from Git unless a separate Git operation has actually supplied them. Do not state that tests are affected with certainty: impact is based on the static import graph and may miss dynamic imports, generated references, conditional runtime loading and external test harness behavior.
 
@@ -50,10 +50,6 @@ Do not infer changed paths from Git unless a separate Git operation has actually
 Open **Agent Settings → Project → Project intelligence → Run Mission Control**. The optional changed-path text area accepts one workspace-relative path per line (up to 100 paths). Leave it blank to omit Test Impact Analysis. The dashboard displays the same report returned by the Agent tool.
 
 The UI creates elements through DOM APIs and writes untrusted project evidence with `textContent`. It does not interpolate project text into `innerHTML`. Detailed diagnostics, release criteria, architecture examples, recommendations and verification gaps are expandable to keep the dashboard navigable.
-
-## Independent verification
-
-Project Diagnostics are deterministically rechecked against the same indexed snapshot by the shared Phase 2 Verification Engine. Parser/import/cycle checks rely on facts recorded by the Phase 1 indexer rather than running a second parser or resolver. Each check can be `verified`, `partially-verified`, `rejected`, or `unverified`, with confidence separate from severity. The verifier checks only registered static rule semantics and evidence-reference integrity. It does not treat an existing file, matching line range, or exact quote as proof of an arbitrary natural-language claim. See [Phase 2 — Independent Verification Engine](../project/PHASE-2-INDEPENDENT-VERIFICATION.md) for the full rule registry and limits.
 
 ## Safety and verification boundary
 
