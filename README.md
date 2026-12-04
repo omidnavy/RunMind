@@ -18,6 +18,9 @@
   <a href="./docs/README.md">Documentation</a> ·
   <a href="./CHANGELOG.md">Changelog</a> ·
   <a href="./ROADMAP.md">Roadmap</a>
+  <a target="_blank" href="https://omid.navy/runmind">RunMind Website</a>
+  <a target="_blank" href="https://omid.navy/posts/284/runmind-opensource-agentic-ai-assistant-for-windows">Read More</a>
+
 </p>
 
 ---
