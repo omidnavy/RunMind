@@ -40,6 +40,10 @@ Change Impact Explorer v2 can inspect the current Git working tree or compare ag
 
 The Workflow panel and `development_session_timeline` tool show checkpoint creation/update, operation state/layer/group/duration, and sub-agent activity. Data is local to the selected chat's WebView profile. It is not an arbitrary log reader; matching times or IDs do not prove causality.
 
+## Independent Project Finding Verification
+
+`project_diagnostics` adds a deterministic re-check for registered static rules against the indexed project facts. `verify_project_findings` is a read-only workspace tool for checking those exact rule IDs separately from a submitted natural-language claim, and for validating evidence path, line-range and exact-quote integrity. A matching reference does not prove a claim; unsupported claim types remain `unverified`. The verifier reports bounded-input omissions and downgrades findings when evidence was omitted or the indexed scope is incomplete. See [Phase 2 — Independent Verification Engine](../project/PHASE-2-INDEPENDENT-VERIFICATION.md) for the supported rule registry and limits.
+
 ## Artifact Verification
 
 `verify_artifact` performs supported structural checks and computes SHA-256 over exact bytes read from the workspace artifact. Pass `expected_sha256` to compare against an independently obtained 64-character digest. A match confirms bytes match that digest; it does not establish the digest's origin, authorship, signature or trust. For a signed release, separately verify the signature and provenance through a trusted signing/distribution channel.

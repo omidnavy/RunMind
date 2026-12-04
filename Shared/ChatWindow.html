@@ -8,6 +8,7 @@
   <title>RunMind Chat</title>
   <link rel="stylesheet" href="ChatWindow/theme/base.css">
   <link rel="stylesheet" href="ChatWindow/styles/chat.css">
+  <link rel="stylesheet" href="ChatWindow/styles/code-review.css">
 </head>
 <body>
   <div class="app">
@@ -193,6 +194,7 @@
             <p class="setting-note" id="modelInfoNote">Capability information is not always provided by the model endpoint.</p>
           </div>
         </details>
+        <button type="button" class="toolbar-icon code-review-open-button" id="codeReviewOpenButton" title="Open Code Review workspace" aria-label="Open Code Review workspace"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4h8l4 4v12H4V4h4Z"/><path d="M8 4v5h8V4M8 14l2.2 2.2L16 11.5"/></svg></button>
         <details class="toolbar-menu research-workspace-menu" id="researchWorkspaceMenu">
           <summary class="toolbar-icon" id="researchWorkspaceButton" title="Open Deep Research workspace" aria-label="Open Deep Research workspace" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 5 5M7.8 10.8h6M10.8 7.8v6"/></svg></summary>
     <section class="toolbar-panel research-panel" id="researchPanel" aria-label="Deep Research workspace" hidden>
@@ -747,6 +749,41 @@
       </div>
     </footer>
   </div>
+  <div class="modal-backdrop code-review-backdrop" id="codeReviewWorkspace" hidden>
+    <section class="code-review-dialog" role="dialog" aria-modal="true" aria-labelledby="codeReviewTitle" aria-describedby="codeReviewDescription" tabindex="-1">
+      <header class="code-review-head">
+        <div class="code-review-brand"><span class="code-review-mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 4h8l4 4v12H4V4h4Z"/><path d="M8 4v5h8V4M8 14l2.2 2.2L16 11.5"/></svg></span><div><h2 id="codeReviewTitle">Code Review</h2><p id="codeReviewDescription">Review local Git changes with project context and independently assessed evidence.</p></div></div>
+        <div class="code-review-head-actions"><button type="button" class="button primary" id="codeReviewStartButton">Review current changes</button><button type="button" class="button" id="codeReviewCloseButton" aria-label="Close Code Review">×</button></div>
+      </header>
+      <div class="code-review-status" id="codeReviewStatus" data-state="idle" aria-live="polite">Select a project workspace to start a review.</div>
+      <section class="code-review-remote" aria-labelledby="codeReviewRemoteTitle">
+        <div class="code-review-section-head"><strong id="codeReviewRemoteTitle">Remote pull / merge request</strong><span>GitHub · GitLab</span></div>
+        <div class="code-review-remote-row"><input id="codeReviewRemoteUrl" type="url" inputmode="url" placeholder="https://github.com/owner/repo/pull/42 or GitLab MR URL" aria-label="Pull request or merge request URL"><button type="button" class="button primary" id="codeReviewRemoteStartButton">Review remote</button></div>
+        <details class="code-review-credential-settings"><summary>Provider credentials</summary>
+          <div class="code-review-remote-row"><input id="codeReviewRemoteToken" type="password" autocomplete="new-password" spellcheck="false" placeholder="Personal access token" aria-label="Provider personal access token"><button type="button" class="button" id="codeReviewCredentialSaveButton">Save token</button><button type="button" class="button" id="codeReviewCredentialClearButton">Remove token</button></div>
+          <p>Tokens are stored in the current Windows user's Credential Manager. They are not stored in the project, chat history, browser storage or model prompts. GitHub needs pull-request read access; publishing additionally needs comment write access. GitLab needs API read access and, for publishing, API write access.</p>
+          <div id="codeReviewCredentialStatus" class="code-review-muted" aria-live="polite">Enter a supported PR/MR URL to manage its provider token.</div>
+        </details>
+      </section>
+      <div class="code-review-progress" id="codeReviewProgress" hidden aria-live="polite"><div><strong id="codeReviewProgressTitle">Review progress</strong><span id="codeReviewProgressStage"></span></div><progress id="codeReviewProgressBar" max="100" value="0" aria-label="Code Review progress"></progress><div class="code-review-progress-actions"><button type="button" class="button danger" id="codeReviewCancelButton">Cancel review</button></div></div>
+      <section class="code-review-interrupted" id="codeReviewInterruptedSessions" hidden aria-label="Interrupted reviews"></section>
+      <div class="code-review-layout">
+        <aside class="code-review-history"><div class="code-review-section-head"><strong>Review history</strong><span id="codeReviewHistoryCount">0</span></div><div class="code-review-history-list" id="codeReviewHistoryList"><p class="code-review-empty">No saved reviews for this project yet.</p></div></aside>
+        <main class="code-review-main">
+          <div class="code-review-empty-state" id="codeReviewEmptyState"><div class="code-review-empty-icon"><svg viewBox="0 0 24 24"><path d="M8 4h8l4 4v12H4V4h4Z"/><path d="M8 4v5h8V4M8 14l2.2 2.2L16 11.5"/></svg></div><h3>No review selected</h3><p>Start a review to inspect staged, unstaged and untracked changes. RunMind will retrieve relevant project context, analyze potential issues, assess evidence and recommend relevant tests.</p><button type="button" class="button primary" id="codeReviewEmptyStartButton">Start Code Review</button></div>
+          <div id="codeReviewResults" hidden>
+            <div class="code-review-summary-head"><div><div class="code-review-kicker" id="codeReviewBranch">Current branch</div><h3 id="codeReviewSummaryTitle">Review summary</h3><p id="codeReviewSummaryText"></p></div><div class="code-review-summary-actions"><button type="button" class="button" id="codeReviewExportButton">Export Markdown</button><button type="button" class="button" id="codeReviewAskButton">Ask Agent</button><button type="button" class="button primary" id="codeReviewPublishButton" hidden>Publish comment</button></div></div>
+            <div class="code-review-metrics" id="codeReviewMetrics"></div>
+            <div class="code-review-caveat" id="codeReviewCaveat">AI findings are hypotheses. Evidence matching checks references, not whether a claim is true.</div>
+            <div class="code-review-filters"><label>Severity <select id="codeReviewSeverityFilter"><option value="all">All severities</option><option value="critical">Critical</option><option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option><option value="info">Info</option></select></label><label>Evidence <select id="codeReviewEvidenceFilter"><option value="all">All evidence states</option><option value="matched">References matched</option><option value="missing">No evidence supplied</option><option value="partial">Partial evidence</option><option value="mismatch">Reference mismatch</option><option value="not-assessed">Not assessed</option></select></label><input id="codeReviewSearch" type="search" placeholder="Filter findings…" aria-label="Filter findings"></div>
+            <div class="code-review-findings-layout"><section class="code-review-findings"><div class="code-review-section-head"><strong>Findings</strong><span id="codeReviewFindingCount">0</span></div><div id="codeReviewFindingList" class="code-review-finding-list"></div></section><section class="code-review-detail" id="codeReviewFindingDetail"><p class="code-review-empty">Select a finding to inspect its evidence and recommendation.</p></section></div>
+            <section class="code-review-tests" id="codeReviewTestRecommendations"><div class="code-review-section-head"><strong>Recommended validation</strong></div><p class="code-review-empty">No test recommendations were captured.</p></section>
+            <details class="code-review-limitations"><summary>Coverage and limitations</summary><ul id="codeReviewLimitations"></ul></details>
+          </div>
+        </main>
+      </div>
+    </section>
+  </div>
   <div class="modal-backdrop" id="attachmentWarningModal" hidden>
     <section class="warning-dialog" role="dialog" aria-modal="true" aria-labelledby="attachmentWarningTitle" aria-describedby="attachmentWarningMessage" tabindex="-1">
       <h2 id="attachmentWarningTitle">Large attachments</h2>
@@ -814,6 +851,9 @@
   <script src="ChatWindow/scripts/agent/workflow.js"></script>
   <script src="ChatWindow/vendor/acorn/acorn.js"></script>
   <script src="ChatWindow/scripts/agent/project-index.js"></script>
+  <script src="ChatWindow/scripts/agent/verification.js"></script>
+  <script src="ChatWindow/scripts/agent/code-review.js"></script>
+  <script src="ChatWindow/scripts/agent/review-integrations.js"></script>
   <script src="ChatWindow/scripts/agent/development-intelligence.js"></script>
   <script src="ChatWindow/scripts/agent/developer-workflows.js"></script>
   <script src="ChatWindow/scripts/agent/tools.js"></script>

@@ -8,7 +8,7 @@
 	<UseWindowsForms>true</UseWindowsForms>
 	<RootNamespace>Community.PowerToys.Run.Plugin.RunMind</RootNamespace>
 	<AssemblyName>Community.PowerToys.Run.Plugin.RunMind</AssemblyName>
-	<Version>3.5.0</Version>
+	<Version>3.6.0</Version>
 	<AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
 	<AppendRuntimeIdentifierToOutputPath>false</AppendRuntimeIdentifierToOutputPath>
   </PropertyGroup>
@@ -31,6 +31,7 @@
     <Compile Include="..\Shared\AgentHostBridge.cs" Link="Shared\AgentHostBridge.cs" />
     <Compile Include="..\Shared\DeveloperInfrastructure.cs" Link="Shared\DeveloperInfrastructure.cs" />
     <Compile Include="..\Shared\WorkspaceFileBridge.cs" Link="Shared\WorkspaceFileBridge.cs" />
+    <Compile Include="..\Shared\ReviewIntegrationBridge.cs" Link="Shared\ReviewIntegrationBridge.cs" />
     <Compile Include="..\Shared\DevelopmentServerManager.cs" Link="Shared\DevelopmentServerManager.cs" />
     <Compile Include="..\Shared\NodeDebuggerBridge.cs" Link="Shared\NodeDebuggerBridge.cs" />
     <Compile Include="..\Shared\SystemManager.cs" Link="Shared\SystemManager.cs" />

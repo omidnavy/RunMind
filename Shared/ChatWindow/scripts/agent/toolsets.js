@@ -30,7 +30,7 @@
     if (value.startsWith('mcp_')) return 'integrations';
     if (value.startsWith('research_')) return 'research';
     if (['list_agent_skills', 'load_agent_skill'].includes(value)) return 'skills';
-    if (['list_developer_workflows', 'start_developer_workflow'].includes(value)) return 'development';
+    if (['list_developer_workflows', 'start_developer_workflow', 'project_code_review_context', 'project_remote_code_review_context', 'update_project_code_review_progress', 'submit_project_code_review', 'publish_project_code_review'].includes(value)) return 'development';
     if (/^(web_|fetch_webpage$|extract_links$|extract_metadata$|extract_tables$|read_sitemap$|read_rss_feed$|page_to_markdown$|check_links$|compare_webpages$|crawl_website$|research_topic$)/.test(value)) return 'web';
     return 'core';
   }
@@ -126,6 +126,16 @@
     return settings.toolOverrides[String(name || '')] !== false;
   }
 
+  function isMcpIntegrationToolAvailable(toolName) {
+    const name = String(toolName || '');
+    const genericTools = new Set(['mcp_list_knowledge', 'mcp_search_knowledge', 'mcp_get_tool_schema', 'mcp_execute_tool', 'mcp_read_resource', 'mcp_read_resource_template', 'mcp_get_prompt']);
+    if (genericTools.has(name)) {
+      return typeof mcpRuntime !== 'undefined' && mcpRuntime instanceof Map
+        && [...mcpRuntime.keys()].some(serverId => mcpServers.get(serverId)?.enabled === true);
+    }
+    return typeof mcpToolRoutes !== 'undefined' && mcpToolRoutes instanceof Map && mcpToolRoutes.has(name);
+  }
+
   function isAgentToolEnabled(name, settings = loadAgentToolsetSettings()) {
     const toolName = String(name || '');
     const group = agentToolsetGroupByName.get(toolName) || agentToolsetGroupForName(toolName);
@@ -136,7 +146,7 @@
       return workspaceSelected;
     }
     if (group === 'research' && typeof deepResearchEnabled !== 'undefined' && !deepResearchEnabled) return false;
-    if (group === 'integrations' && typeof mcpToolRoutes !== 'undefined' && mcpToolRoutes instanceof Map && !mcpToolRoutes.has(toolName)) return false;
+    if (group === 'integrations' && !isMcpIntegrationToolAvailable(toolName)) return false;
     return true;
   }
 
@@ -182,7 +192,7 @@
       const groupEnabled = agentToolsetGroupEnabled(group, settings);
       const groupAvailable = group === 'system-manager' ? systemManagerSettingsCache?.enabled === true
         : group === 'research' ? deepResearchEnabled === true
-          : group === 'integrations' ? (typeof mcpToolRoutes !== 'undefined' && mcpToolRoutes instanceof Map && mcpToolRoutes.has(name)) : true;
+          : group === 'integrations' ? isMcpIntegrationToolAvailable(name) : true;
       const individualEnabled = agentToolsetIndividualEnabled(name, settings);
       const exposedNow = exposedNames.has(name);
       const execution = getAgentToolExecutionSummary(name, executionLedger);

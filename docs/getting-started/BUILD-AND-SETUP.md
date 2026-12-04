@@ -1,6 +1,6 @@
 # Build and setup
 
-This guide describes the current RunMind 3.5.0 source tree. It is a **full source-project snapshot**, not a changed-files overlay.
+This guide describes the current RunMind 3.6.0 source tree. It is a **full source-project snapshot**, not a changed-files overlay.
 
 ## Supported environment
 
@@ -107,7 +107,7 @@ Portable tests do not replace manual WebView2, PowerToys, MSIX, process-manageme
 
 ## Version metadata
 
-The current source version is **3.5.0**. All four host projects declare `3.5.0`; the PowerToys Run plugin manifest, MCP client identification and Runner uninstall display metadata also use `3.5.0`. Command Palette uses the required four-part MSIX project/package identity `3.5.0.0`. A portable regression test checks these declarations together. Generated assembly/package metadata and install/update behavior still require validation on Windows.
+The current source version is **3.6.0**. Standalone, Runner, PowerToys Run and Command Palette all declare `3.6.0`; the PowerToys Run plugin manifest, MCP client identification and Runner uninstall display metadata also use `3.6.0`. Command Palette uses the required four-part MSIX project/package identity `3.6.0.0`. A portable regression test checks these declarations together. Generated assembly/package metadata and install/update behavior still require validation on Windows.
 
 ## Repository hygiene
 
