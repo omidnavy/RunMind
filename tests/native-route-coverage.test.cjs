@@ -29,7 +29,7 @@ test('every native AgentHost dispatch route has a production source call site', 
   const missing = routes.filter(route => !production.includes(route));
   assert.deepEqual(missing, [], `native routes without a production call site: ${missing.join(', ')}`);
   assert.ok(routes.length >= 86, `expected the current native bridge routes, found ${routes.length}`);
-  for (const route of ['workspace.fs.hash', 'review.integrations.status', 'review.integrations.saveCredential', 'review.integrations.clearCredential', 'review.integrations.fetch', 'review.integrations.publish']) {
+  for (const route of ['workspace.fs.hash', 'review.integrations.status', 'review.integrations.saveCredential', 'review.integrations.clearCredential', 'review.integrations.fetch', 'review.integrations.publish', 'mcp.credentials.save', 'mcp.credentials.read', 'mcp.credentials.clear']) {
     assert.ok(routes.includes(route), `missing expected review/snapshot route: ${route}`);
   }
 });

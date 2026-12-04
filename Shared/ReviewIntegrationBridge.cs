@@ -8,8 +8,10 @@ using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -166,6 +168,84 @@ public sealed partial class AgentHostBridge
         var error = removed ? 0 : Marshal.GetLastWin32Error();
         if (!removed && error != 1168) throw new InvalidOperationException($"Windows Credential Manager could not remove the token (Win32 error {error}).");
         return new { removed, provider, host, notFound = !removed };
+    }
+
+    private static string McpCredentialTarget(JsonElement args)
+    {
+        var serverId = ReadString(args, "serverId", 80);
+        if (serverId.Length is < 4 or > 80 || !serverId.StartsWith("mcp", StringComparison.Ordinal)
+            || serverId.Any(character => !(char.IsAsciiLetterOrDigit(character) || character is '-' or '_')))
+            throw new InvalidDataException("The MCP server ID is invalid for credential storage.");
+        var endpointText = ReadString(args, "endpoint", 2048);
+        if (!Uri.TryCreate(endpointText, UriKind.Absolute, out var endpoint)
+            || (!endpoint.Scheme.Equals(Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase)
+                && !endpoint.Scheme.Equals(Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase))
+            || !string.IsNullOrEmpty(endpoint.UserInfo) || !string.IsNullOrEmpty(endpoint.Fragment))
+            throw new InvalidDataException("The MCP credential endpoint must be an absolute HTTP(S) URL without credentials or fragment.");
+        if (endpoint.Scheme.Equals(Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase) && !endpoint.IsLoopback)
+            throw new InvalidDataException("MCP bearer credentials may only be stored for HTTPS endpoints or loopback HTTP endpoints.");
+        foreach (var queryPart in endpoint.Query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var rawKey = queryPart.Split('=', 2)[0].Replace('+', ' ');
+            var queryKey = Uri.UnescapeDataString(rawKey);
+            if (Regex.IsMatch(queryKey, "(?:token|api[_-]?key|secret|password|passwd|auth|session|signature|access[_-]?key|access[_-]?token|client[_-]?secret|code)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant))
+                throw new InvalidDataException("MCP endpoint URLs must not contain credential-like query parameters.");
+        }
+        var origin = $"{endpoint.Scheme.ToLowerInvariant()}://{endpoint.IdnHost.ToLowerInvariant()}{(endpoint.IsDefaultPort ? string.Empty : $":{endpoint.Port}")}";
+        var binding = Encoding.UTF8.GetBytes(origin + endpoint.AbsolutePath + endpoint.Query);
+        var digest = Convert.ToHexString(SHA256.HashData(binding));
+        Array.Clear(binding, 0, binding.Length);
+        return $"RunMind.MCP.v1/{serverId}/{digest}";
+    }
+
+    private object McpCredentialSave(JsonElement args)
+    {
+        var target = McpCredentialTarget(args);
+        var token = ReadBoundedExactString(args, "token", 2048);
+        if (token.Length is < 1 or > 2048) throw new InvalidDataException("An MCP bearer token between 1 and 2,048 characters is required.");
+        var bytes = Encoding.UTF8.GetBytes(token);
+        if (bytes.Length > 2560) throw new InvalidDataException("The MCP bearer token exceeds the Windows Credential Manager limit.");
+        var blob = Marshal.AllocHGlobal(bytes.Length);
+        try
+        {
+            Marshal.Copy(bytes, 0, blob, bytes.Length);
+            var credential = new NativeCredential
+            {
+                Type = 1,
+                TargetName = target,
+                Comment = "RunMind MCP server bearer token",
+                CredentialBlobSize = (uint)bytes.Length,
+                CredentialBlob = blob,
+                Persist = 2,
+                AttributeCount = 0,
+                Attributes = IntPtr.Zero,
+                TargetAlias = string.Empty,
+                UserName = "MCP"
+            };
+            if (!CredWrite(ref credential, 0)) throw new InvalidOperationException($"Windows Credential Manager could not save the MCP token (Win32 error {Marshal.GetLastWin32Error()}).");
+        }
+        finally
+        {
+            Array.Clear(bytes, 0, bytes.Length);
+            Marshal.ZeroFreeHGlobal(blob);
+        }
+        return new { saved = true, storage = "Windows Credential Manager", tokenReturned = false };
+    }
+
+    private object McpCredentialRead(JsonElement args)
+    {
+        var target = McpCredentialTarget(args);
+        var found = TryReadReviewCredential(target, out var token);
+        return new { found, token = found ? token : string.Empty, storage = "Windows Credential Manager" };
+    }
+
+    private object McpCredentialClear(JsonElement args)
+    {
+        var target = McpCredentialTarget(args);
+        var removed = CredDelete(target, 1, 0);
+        var error = removed ? 0 : Marshal.GetLastWin32Error();
+        if (!removed && error != 1168) throw new InvalidOperationException($"Windows Credential Manager could not remove the MCP token (Win32 error {error}).");
+        return new { removed, notFound = !removed, storage = "Windows Credential Manager" };
     }
 
     private static bool TryReadReviewCredential(string target, out string token)

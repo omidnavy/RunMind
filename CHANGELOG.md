@@ -11,6 +11,11 @@
 - Align Standalone, Runner, PowerToys Run and Command Palette to product version `3.6.0`; align the Command Palette MSIX identity to `3.6.0.0`, PowerToys plugin metadata, Runner uninstall display version and MCP client identification.
 - Preserve the existing shared ChatWindow and native host architecture. No separate review server, external database, or provider-specific host UI is introduced.
 - Keep self-hosted GitHub/GitLab instances, remote CI/check ingestion, inline review suggestions and automatic code fixes outside this release.
+- Complete a 3.6.0 source-level tooling certification audit: map 173 built-in Agent tools, four Deep Research tools, five MCP wrappers and 89 native bridge operations to dispatch/call sites; archive detailed inventories and findings under `docs/audits/3.6.0/`.
+- Move MCP bearer-token persistence from WebView localStorage into Windows Credential Manager, enforce HTTPS/loopback HTTP and credential-free query keys in the native credential boundary, migrate legacy tokens before plaintext removal, and make the 50-server configuration ceiling explicit with visible preserved-overflow reporting.
+- Paginate MCP knowledge listings, distinguish a completed System Manager page from a complete inventory, and remove the 10,000-offset dead end from `list_available_tools`.
+- Make visible tool-result excerpts redaction-aware and explicit about omitted content; align Agent project-tool policy with cross-ecosystem build/test targets.
+- Add tooling-certification regressions; the full portable suite passes 444 tests in the audit environment. This is a source-level result, not Windows/native certification. One medium MCP aggregate tool-schema exposure risk remains open; Windows and live-provider acceptance remain required.
 - Windows/.NET build, MSIX signing/install, PowerToys deployment, Credential Manager behavior, remote provider API calls and WebView2 runtime acceptance require validation on Windows; portable source tests do not certify those paths.
 
 ## 3.5.0 — Agent Toolsets and host-specific GitHub release archives

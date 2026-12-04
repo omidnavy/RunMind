@@ -1735,6 +1735,7 @@
       if (!rawUrl) { showToast('Enter an MCP endpoint URL.'); return; }
       let url; try { url = normalizeMcpEndpoint(rawUrl); } catch (error) { showToast(error?.message || 'Enter a valid absolute HTTP or HTTPS MCP URL without embedded credentials.'); return; }
       mcpServerUrl.value = url;
+      if (mcpServers.size >= MAX_MCP_SERVERS) { showToast(`RunMind supports up to ${MAX_MCP_SERVERS} active MCP servers in one WebView profile. Remove an existing server before adding another.`); return; }
       const parsed = new URL(url);
       const id = `mcp${Date.now().toString(36)}${Math.random().toString(36).slice(2,6)}`;
       const config = { id, name: mcpServerName.value.trim() || parsed.host, url, token: mcpServerToken.value.trim(), enabled: true };
@@ -1749,8 +1750,12 @@
       const id = button.dataset.mcpId, action = button.dataset.mcpAction, config = mcpServers.get(id); if (!config) return;
       if (action === 'toggle') { config.enabled = !config.enabled; mcpServers.set(id, config); saveMcpServerConfigs(); renderMcpServers(); }
       if (action === 'clear-token') {
-        config.token = '';
+        config.token = ''; config.tokenSaved = false;
         const runtime = mcpRuntime.get(id); if (runtime) runtime.token = '';
+        if (window.chrome?.webview) {
+          try { await callAgentHost('mcp.credentials.clear', { serverId: id, endpoint: config.url }); }
+          catch (error) { showToast(`Could not clear the MCP credential: ${error?.message || String(error)}`); }
+        }
         mcpServers.set(id, config); saveMcpServerConfigs(); renderMcpServers();
         showToast(`Saved token cleared for ${config.name}.`);
       }
@@ -1766,7 +1771,7 @@
         mcpRuntime.delete(id);
         if (action === 'remove') {
           mcpServers.delete(id);
-          forgetMcpServerConfig(id);
+          await forgetMcpServerConfig(id, config.url);
         } else {
           config.connected = false; config.toolCount = config.resourceCount = config.promptCount = 0; mcpServers.set(id, config);
         }

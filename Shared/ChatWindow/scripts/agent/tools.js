@@ -19,8 +19,17 @@
                     : typeof result.closed === 'boolean' ? result.closed : verified;
       const completed = typeof result.completed === 'boolean' ? result.completed : (!result.cancelled && verified);
       const success = typeof result.success === 'boolean' ? result.success : (!result.cancelled && verified);
-      return { ...result, success, accepted, completed, verified, action: result.action || action, target: result.target || result.application || result.id || target,
-        message: result.message || result.note || (verified ? 'The operation completed and its result was verified.' : accepted ? 'The operation was accepted, but its final outcome could not be verified.' : 'The operation did not complete successfully.') };
+      const hasPaginationMetadata = ['hasMore', 'truncated', 'sourceTruncated', 'itemsTruncated', 'contextTruncated', 'complete'].some(key => Object.prototype.hasOwnProperty.call(result, key));
+      const resultSetComplete = hasPaginationMetadata
+        ? result.hasMore !== true && result.truncated !== true && result.sourceTruncated !== true && result.itemsTruncated !== true && result.contextTruncated !== true && result.complete !== false
+        : undefined;
+      const completenessMessage = result.hasMore === true
+        ? `This page completed successfully; additional results remain${Number.isFinite(Number(result.nextOffset)) ? ` (next offset ${Number(result.nextOffset)}).` : '.'}`
+        : result.truncated === true || result.sourceTruncated === true || result.itemsTruncated === true || result.contextTruncated === true || result.complete === false
+          ? 'The operation returned a partial result. Inspect truncation metadata and retrieve missing pages or retry with a smaller bound before claiming completeness.'
+          : null;
+      return { ...result, success, accepted, completed, verified, ...(resultSetComplete === undefined ? {} : { resultSetComplete }), action: result.action || action, target: result.target || result.application || result.id || target,
+        message: completenessMessage || result.message || result.note || (verified ? 'The operation completed and its returned result was verified.' : accepted ? 'The operation was accepted, but its final outcome could not be verified.' : 'The operation did not complete successfully.') };
     }
     async function executeAgentTool(name, args, signal, assistantMessage, taskContext = {}) {
       const previousTool = activeAgentApprovalTool;
@@ -602,12 +611,13 @@ Expected SHA-256: ${String(args.sha256 || '(not supplied)')}`, risky: true, perm
           const execution = typeof getAgentToolExecutionSummary === 'function' ? getAgentToolExecutionSummary(name, taskContext?.toolExecutionLedger) : { executed: false, executionCount: 0, lastResult: 'not-executed', lastResultMessage: '' };
           return { name, category, group, availability: 'exposed-now', ...execution, description: String(definition.description || '').slice(0, 1200), required: Array.isArray(definition.parameters?.required) ? definition.parameters.required : [], parameters: Object.keys(definition.parameters?.properties || {}) };
         }).filter(item => item.name).sort((a,b) => a.category.localeCompare(b.category) || a.name.localeCompare(b.name));
-        const offset = Math.max(0, Math.min(10000, Math.floor(Number(args.offset) || 0)));
+        const requestedOffset = Number(args.offset) || 0;
+        const offset = Math.max(0, Math.min(allTools.length, Number.isFinite(requestedOffset) ? Math.floor(requestedOffset) : 0));
         const limit = Math.max(1, Math.min(200, Math.floor(Number(args.limit) || 100)));
         const tools = allTools.slice(offset, offset + limit);
         const nextOffset = offset + tools.length;
         const report = typeof getAgentToolsetReport === 'function' ? getAgentToolsetReport(getAgentToolsetCatalog(), definitions, taskContext?.toolExecutionLedger) : null;
-        return { scope: 'current-agent-session', host: window.chrome?.webview ? 'native-desktop-host' : 'browser-preview', total: allTools.length, offset, limit, count: tools.length, hasMore: nextOffset < allTools.length, nextOffset: nextOffset < allTools.length ? nextOffset : null, tools, toolsets: report ? { profile: report.profileName, groups: report.groups, discoverable: report.total, exposed: report.exposed, disabledByPreference: report.disabled, executed: report.executed, failed: report.failed, unverified: report.unverified, cancelled: report.cancelled, excluded: report.tools.filter(item => !item.exposedNow).slice(0, 200) } : undefined, note: 'The tools array is the exact definition set exposed to this Agent task. executed/lastResult summarize recorded operations in this task ledger; unverified is distinct from failure. Toolset metadata summarizes current preferences and runtime availability; native permissions and host-side checks remain authoritative. Use offset=nextOffset to retrieve another page when hasMore is true.' };
+        return { scope: 'current-agent-session', host: window.chrome?.webview ? 'native-desktop-host' : 'browser-preview', total: allTools.length, offset, limit, count: tools.length, hasMore: nextOffset < allTools.length, nextOffset: nextOffset < allTools.length ? nextOffset : null, tools, mcpExposure: typeof getMcpToolExposureReport === 'function' ? getMcpToolExposureReport() : undefined, providerCompatibility: taskContext?.providerCompatibility || (typeof getAgentToolCompatibilityReport === 'function' ? getAgentToolCompatibilityReport(taskContext?.selection, definitions) : undefined), toolsets: report ? { profile: report.profileName, groups: report.groups, discoverable: report.total, exposed: report.exposed, disabledByPreference: report.disabled, executed: report.executed, failed: report.failed, unverified: report.unverified, cancelled: report.cancelled, excluded: report.tools.filter(item => !item.exposedNow).slice(0, 200) } : undefined, note: 'The tools array is the exact definition set exposed to this Agent task. mcpExposure separately reports how many advertised MCP tools are directly exposed as individual schemas versus available through on-demand schema retrieval and generic execution; no dynamic MCP tool is removed from the catalogue. providerCompatibility checks endpoint transport and local schema structure, not model-level tool-call behavior; use the provider smoke-test script for a real model probe. executed/lastResult summarize recorded operations in this task ledger; unverified is distinct from failure. Toolset metadata summarizes current preferences and runtime availability; native permissions and host-side checks remain authoritative. Use offset=nextOffset to retrieve another page when hasMore is true.' };
       }
       if (name === 'list_agent_skills') {
         const skills = await discoverAgentSkills(signal);

@@ -126,6 +126,16 @@
     return settings.toolOverrides[String(name || '')] !== false;
   }
 
+  function isMcpIntegrationToolAvailable(toolName) {
+    const name = String(toolName || '');
+    const genericTools = new Set(['mcp_list_knowledge', 'mcp_search_knowledge', 'mcp_get_tool_schema', 'mcp_execute_tool', 'mcp_read_resource', 'mcp_read_resource_template', 'mcp_get_prompt']);
+    if (genericTools.has(name)) {
+      return typeof mcpRuntime !== 'undefined' && mcpRuntime instanceof Map
+        && [...mcpRuntime.keys()].some(serverId => mcpServers.get(serverId)?.enabled === true);
+    }
+    return typeof mcpToolRoutes !== 'undefined' && mcpToolRoutes instanceof Map && mcpToolRoutes.has(name);
+  }
+
   function isAgentToolEnabled(name, settings = loadAgentToolsetSettings()) {
     const toolName = String(name || '');
     const group = agentToolsetGroupByName.get(toolName) || agentToolsetGroupForName(toolName);
@@ -136,7 +146,7 @@
       return workspaceSelected;
     }
     if (group === 'research' && typeof deepResearchEnabled !== 'undefined' && !deepResearchEnabled) return false;
-    if (group === 'integrations' && typeof mcpToolRoutes !== 'undefined' && mcpToolRoutes instanceof Map && !mcpToolRoutes.has(toolName)) return false;
+    if (group === 'integrations' && !isMcpIntegrationToolAvailable(toolName)) return false;
     return true;
   }
 
@@ -182,7 +192,7 @@
       const groupEnabled = agentToolsetGroupEnabled(group, settings);
       const groupAvailable = group === 'system-manager' ? systemManagerSettingsCache?.enabled === true
         : group === 'research' ? deepResearchEnabled === true
-          : group === 'integrations' ? (typeof mcpToolRoutes !== 'undefined' && mcpToolRoutes instanceof Map && mcpToolRoutes.has(name)) : true;
+          : group === 'integrations' ? isMcpIntegrationToolAvailable(name) : true;
       const individualEnabled = agentToolsetIndividualEnabled(name, settings);
       const exposedNow = exposedNames.has(name);
       const execution = getAgentToolExecutionSummary(name, executionLedger);

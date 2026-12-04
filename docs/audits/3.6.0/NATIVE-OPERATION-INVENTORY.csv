@@ -1,0 +1,90 @@
+native_operation,dispatch_file,dispatch_line,production_call_sites,call_site_count
+profiles.list,Shared/AgentHostBridge.cs,124,Shared/ChatWindow/scripts/core.js:735,1
+profiles.save,Shared/AgentHostBridge.cs,125,Shared/ChatWindow/scripts/core.js:780,1
+profiles.delete,Shared/AgentHostBridge.cs,126,Shared/ChatWindow/scripts/core.js:832,1
+permissions.get,Shared/AgentHostBridge.cs,127,Shared/ChatWindow/scripts/core.js:948,1
+systemManager.settings.get,Shared/AgentHostBridge.cs,128,Shared/ChatWindow/scripts/core.js:837,1
+systemManager.settings.save,Shared/AgentHostBridge.cs,129,Shared/ChatWindow/scripts/core.js:873,1
+systemManager.apps.list,Shared/AgentHostBridge.cs,130,Shared/ChatWindow/scripts/agent/tools.js:102,1
+systemManager.startup.list,Shared/AgentHostBridge.cs,131,Shared/ChatWindow/scripts/agent/tools.js:103,1
+systemManager.startup.set,Shared/AgentHostBridge.cs,132,Shared/ChatWindow/scripts/agent/tools.js:104,1
+systemManager.adapters.list,Shared/AgentHostBridge.cs,133,Shared/ChatWindow/scripts/core.js:886; Shared/ChatWindow/scripts/agent/tools.js:105,2
+systemManager.adapters.save,Shared/AgentHostBridge.cs,134,Shared/ChatWindow/scripts/core.js:921; Shared/ChatWindow/scripts/agent/tools.js:114,2
+systemManager.adapters.remove,Shared/AgentHostBridge.cs,135,Shared/ChatWindow/scripts/core.js:930,1
+systemManager.adapters.reset,Shared/AgentHostBridge.cs,136,Shared/ChatWindow/scripts/core.js:938,1
+systemManager.adapters.launch,Shared/AgentHostBridge.cs,137,Shared/ChatWindow/scripts/agent/tools.js:173,1
+systemManager.containers.action,Shared/AgentHostBridge.cs,138,Shared/ChatWindow/scripts/agent/tools.js:112,1
+systemManager.services.action,Shared/AgentHostBridge.cs,139,Shared/ChatWindow/scripts/agent/tools.js:154,1
+systemManager.apps.launch,Shared/AgentHostBridge.cs,140,Shared/ChatWindow/scripts/agent/tools.js:164,1
+systemManager.apps.behavior.save,Shared/AgentHostBridge.cs,141,Shared/ChatWindow/scripts/agent/tools.js:167,1
+systemManager.apps.close,Shared/AgentHostBridge.cs,142,Shared/ChatWindow/scripts/agent/tools.js:170,1
+systemManager.open.target,Shared/AgentHostBridge.cs,143,Shared/ChatWindow/scripts/agent/tools.js:176,1
+systemManager.process.list,Shared/AgentHostBridge.cs,144,Shared/ChatWindow/scripts/agent/tools.js:115,1
+systemManager.port.owner,Shared/AgentHostBridge.cs,145,Shared/ChatWindow/scripts/agent/tools.js:125,1
+systemManager.process.inspect,Shared/AgentHostBridge.cs,146,Shared/ChatWindow/scripts/application.js:1418,1
+systemManager.process.reveal,Shared/AgentHostBridge.cs,147,Shared/ChatWindow/scripts/application.js:1439,1
+systemManager.process.close,Shared/AgentHostBridge.cs,148,Shared/ChatWindow/scripts/application.js:1440; Shared/ChatWindow/scripts/agent/tools.js:179,2
+systemManager.process.terminate,Shared/AgentHostBridge.cs,149,Shared/ChatWindow/scripts/application.js:1441; Shared/ChatWindow/scripts/agent/tools.js:182,2
+systemManager.process.restart,Shared/AgentHostBridge.cs,150,Shared/ChatWindow/scripts/application.js:1442,1
+systemManager.diagnostics,Shared/AgentHostBridge.cs,151,Shared/ChatWindow/scripts/agent/tools.js:128,1
+systemManager.eventLog,Shared/AgentHostBridge.cs,152,Shared/ChatWindow/scripts/agent/tools.js:129,1
+systemManager.crashes,Shared/AgentHostBridge.cs,153,Shared/ChatWindow/scripts/agent/tools.js:130,1
+systemManager.resources,Shared/AgentHostBridge.cs,154,Shared/ChatWindow/scripts/agent/tools.js:131,1
+systemManager.liveResources.start,Shared/AgentHostBridge.cs,155,Shared/ChatWindow/scripts/application.js:1530,1
+systemManager.liveResources.sample,Shared/AgentHostBridge.cs,156,Shared/ChatWindow/scripts/application.js:1477,1
+systemManager.liveResources.stop,Shared/AgentHostBridge.cs,157,Shared/ChatWindow/scripts/application.js:1499; Shared/ChatWindow/scripts/application.js:1512; Shared/ChatWindow/scripts/application.js:1662,3
+systemManager.healthReport,Shared/AgentHostBridge.cs,158,Shared/ChatWindow/scripts/agent/tools.js:132,1
+systemManager.scheduledTasks,Shared/AgentHostBridge.cs,159,Shared/ChatWindow/scripts/agent/tools.js:139,1
+systemManager.storage,Shared/AgentHostBridge.cs,160,Shared/ChatWindow/scripts/agent/tools.js:141,1
+systemManager.security,Shared/AgentHostBridge.cs,161,Shared/ChatWindow/scripts/agent/tools.js:142,1
+systemManager.networkProbe,Shared/AgentHostBridge.cs,162,Shared/ChatWindow/scripts/agent/tools.js:146,1
+themes.list,Shared/AgentHostBridge.cs,163,Shared/ChatWindow/scripts/theme-loader.js:28; Shared/ChatWindow/scripts/application.js:1818,2
+skills.list,Shared/AgentHostBridge.cs,164,Shared/ChatWindow/scripts/core.js:1005; Shared/ChatWindow/scripts/core.js:1176,2
+skills.load,Shared/AgentHostBridge.cs,165,Shared/ChatWindow/scripts/core.js:1223,1
+skills.install,Shared/AgentHostBridge.cs,166,Shared/ChatWindow/scripts/core.js:1095; Shared/ChatWindow/scripts/core.js:1112; Shared/ChatWindow/scripts/core.js:1140,3
+skills.previewUrl,Shared/AgentHostBridge.cs,167,Shared/ChatWindow/scripts/core.js:1105,1
+skills.installContent,Shared/AgentHostBridge.cs,168,Shared/ChatWindow/scripts/core.js:1095; Shared/ChatWindow/scripts/core.js:1112,2
+skills.remove,Shared/AgentHostBridge.cs,169,Shared/ChatWindow/scripts/core.js:1069; Shared/ChatWindow/scripts/core.js:1085; Shared/ChatWindow/scripts/core.js:1159; Shared/ChatWindow/scripts/core.js:1164,4
+git.select,Shared/AgentHostBridge.cs,170,Shared/ChatWindow/scripts/agent/tools.js:523,1
+process.selectWorkspace,Shared/AgentHostBridge.cs,171,Shared/ChatWindow/scripts/agent/tools.js:288; Shared/ChatWindow/scripts/agent/tools.js:484; Shared/ChatWindow/scripts/agent/mcp.js:595; Shared/ChatWindow/scripts/agent/mcp.js:627,4
+process.workspace.status,Shared/AgentHostBridge.cs,172,Shared/ChatWindow/scripts/core.js:578; Shared/ChatWindow/scripts/agent/tools.js:284; Shared/ChatWindow/scripts/agent/tools.js:477; Shared/ChatWindow/scripts/agent/tools.js:1369; Shared/ChatWindow/scripts/agent/workspace-native.js:128; Shared/ChatWindow/scripts/agent/workspace-native.js:199; Shared/ChatWindow/scripts/agent/runtime.js:228; Shared/ChatWindow/scripts/agent/runtime.js:433; Shared/ChatWindow/scripts/agent/development-intelligence.js:11; Shared/ChatWindow/scripts/agent/mcp.js:542,10
+process.workspace.clear,Shared/AgentHostBridge.cs,173,Shared/ChatWindow/scripts/core.js:691,1
+workspace.fs.stat,Shared/AgentHostBridge.cs,174,Shared/ChatWindow/scripts/agent/workspace-native.js:58; Shared/ChatWindow/scripts/agent/workspace-native.js:79; Shared/ChatWindow/scripts/agent/workspace-native.js:137; Shared/ChatWindow/scripts/agent/workspace-native.js:148,4
+workspace.fs.hash,Shared/AgentHostBridge.cs,175,Shared/ChatWindow/scripts/agent/tools.js:1372; Shared/ChatWindow/scripts/agent/runtime.js:230,2
+review.integrations.status,Shared/AgentHostBridge.cs,176,Shared/ChatWindow/scripts/application.js:905,1
+review.integrations.saveCredential,Shared/AgentHostBridge.cs,177,Shared/ChatWindow/scripts/application.js:916,1
+review.integrations.clearCredential,Shared/AgentHostBridge.cs,178,Shared/ChatWindow/scripts/application.js:928,1
+review.integrations.fetch,Shared/AgentHostBridge.cs,179,Shared/ChatWindow/scripts/agent/tools.js:1255,1
+review.integrations.publish,Shared/AgentHostBridge.cs,180,Shared/ChatWindow/scripts/agent/tools.js:1545,1
+mcp.credentials.save,Shared/AgentHostBridge.cs,181,Shared/ChatWindow/scripts/agent/mcp.js:247; Shared/ChatWindow/scripts/agent/mcp.js:801,2
+mcp.credentials.read,Shared/AgentHostBridge.cs,182,Shared/ChatWindow/scripts/agent/mcp.js:241,1
+mcp.credentials.clear,Shared/AgentHostBridge.cs,183,Shared/ChatWindow/scripts/application.js:1756; Shared/ChatWindow/scripts/agent/mcp.js:40,2
+workspace.fs.list,Shared/AgentHostBridge.cs,184,Shared/ChatWindow/scripts/agent/workspace-native.js:158,1
+workspace.fs.mkdir,Shared/AgentHostBridge.cs,185,Shared/ChatWindow/scripts/agent/workspace-native.js:140,1
+workspace.fs.remove,Shared/AgentHostBridge.cs,186,Shared/ChatWindow/scripts/agent/workspace-native.js:173,1
+workspace.fs.readChunk,Shared/AgentHostBridge.cs,187,Shared/ChatWindow/scripts/agent/workspace-native.js:65,1
+workspace.fs.write.begin,Shared/AgentHostBridge.cs,188,Shared/ChatWindow/scripts/agent/workspace-native.js:84,1
+workspace.fs.write.chunk,Shared/AgentHostBridge.cs,189,Shared/ChatWindow/scripts/agent/workspace-native.js:97,1
+workspace.fs.write.commit,Shared/AgentHostBridge.cs,190,Shared/ChatWindow/scripts/agent/workspace-native.js:106,1
+workspace.fs.write.abort,Shared/AgentHostBridge.cs,191,Shared/ChatWindow/scripts/agent/workspace-native.js:112,1
+process.powershell,Shared/AgentHostBridge.cs,192,Shared/ChatWindow/scripts/agent/tools.js:503; Shared/ChatWindow/scripts/agent/tools.js:1613; Shared/ChatWindow/scripts/agent/tools.js:1661; Shared/ChatWindow/scripts/agent/tools.js:1690; Shared/ChatWindow/scripts/agent/tools.js:1731,5
+process.run,Shared/AgentHostBridge.cs,193,Shared/ChatWindow/scripts/agent/tools.js:518; Shared/ChatWindow/scripts/agent/tools.js:1855,2
+debugger.launch,Shared/AgentHostBridge.cs,194,Shared/ChatWindow/scripts/agent/tools.js:442,1
+debugger.attach,Shared/AgentHostBridge.cs,195,Shared/ChatWindow/scripts/agent/tools.js:449,1
+debugger.sessions.list,Shared/AgentHostBridge.cs,196,Shared/ChatWindow/scripts/agent/tools.js:451,1
+debugger.sessions.events,Shared/AgentHostBridge.cs,197,Shared/ChatWindow/scripts/agent/tools.js:245; Shared/ChatWindow/scripts/agent/tools.js:452,2
+debugger.sessions.command,Shared/AgentHostBridge.cs,198,Shared/ChatWindow/scripts/agent/tools.js:463,1
+debugger.sessions.stop,Shared/AgentHostBridge.cs,199,Shared/ChatWindow/scripts/agent/tools.js:471,1
+debugger.runtime.diagnostics,Shared/AgentHostBridge.cs,200,Shared/ChatWindow/scripts/agent/tools.js:411,1
+debugger.runtime.cpuProfile,Shared/AgentHostBridge.cs,201,Shared/ChatWindow/scripts/agent/tools.js:419,1
+debugger.runtime.heapSnapshot,Shared/AgentHostBridge.cs,202,Shared/ChatWindow/scripts/agent/tools.js:424,1
+debugger.runtime.memoryMonitor,Shared/AgentHostBridge.cs,203,Shared/ChatWindow/scripts/agent/tools.js:433,1
+playwright.run,Shared/AgentHostBridge.cs,204,Shared/ChatWindow/scripts/agent/tools.js:384,1
+api.test.run,Shared/AgentHostBridge.cs,205,Shared/ChatWindow/scripts/agent/tools.js:356; Shared/ChatWindow/scripts/agent/tools.js:406,2
+containers.workbench,Shared/AgentHostBridge.cs,206,Shared/ChatWindow/scripts/agent/tools.js:335,1
+sqlite.run,Shared/AgentHostBridge.cs,207,Shared/ChatWindow/scripts/agent/tools.js:346,1
+openapi.test.run,Shared/AgentHostBridge.cs,208,Shared/ChatWindow/scripts/agent/tools.js:356,1
+developmentServer.manage,Shared/AgentHostBridge.cs,209,Shared/ChatWindow/scripts/agent/tools.js:210; Shared/ChatWindow/scripts/agent/tools.js:296; Shared/ChatWindow/scripts/agent/tools.js:320,3
+git.run,Shared/AgentHostBridge.cs,210,Shared/ChatWindow/scripts/agent/tools.js:565; Shared/ChatWindow/scripts/agent/tools.js:1196; Shared/ChatWindow/scripts/agent/tools.js:1229; Shared/ChatWindow/scripts/agent/tools.js:1337; Shared/ChatWindow/scripts/agent/tools.js:1566; Shared/ChatWindow/scripts/agent/tools.js:1771; Shared/ChatWindow/scripts/agent/development-intelligence.js:681,7
+git.clone,Shared/AgentHostBridge.cs,211,Shared/ChatWindow/scripts/agent/tools.js:537,1
+download.file,Shared/AgentHostBridge.cs,212,Shared/ChatWindow/scripts/agent/tools.js:584; Shared/ChatWindow/scripts/agent/tools.js:590; Shared/ChatWindow/scripts/agent/tools.js:594; Shared/ChatWindow/scripts/agent/tools.js:2187; Shared/ChatWindow/scripts/agent/tools.js:2189; Shared/ChatWindow/scripts/agent/tools.js:2190,6
